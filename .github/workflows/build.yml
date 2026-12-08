@@ -17,7 +17,9 @@ jobs:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_HARDLINK: "true"
       CCACHE_NOHASHDIR: "true"
-      CCACHE_MAXSIZE: "2G"
+      CCACHE_MAXSIZE: "5G"
+      CMAKE_BUILD_PARALLEL_LEVEL: "4"
+      ROUT_NO_LTO: "1"
     steps:
       - uses: actions/checkout@v7
         with:
