@@ -29,8 +29,8 @@ subprojects {
                 }
 
                 defaultConfig {
-                    minSdkVersion 23
-                    targetSdkVersion 36
+                    minSdkVersion 31
+                    targetSdkVersion 37
                 }
 
                 buildTypes {
