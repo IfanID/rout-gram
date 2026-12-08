@@ -35924,10 +35924,14 @@ public class ChatActivity extends BaseFragment implements
                     selectedObjectToEditCaption = null;
                     return;
                 }
-                if (maybeRouteToRoutDm()) {
+                // Pemilih mesin unduh tampil asinkron, jadi objek terpilih disalin dulu
+                // sebelum field-nya dikosongkan di akhir processSelectedOption.
+                final MessageObject object = selectedObject;
+                final MessageObject.GroupedMessages group = selectedObjectGroup;
+                if (maybeRouteToRoutDm(object, group)) {
                     break;
                 }
-                saveSelectedToDownloadsOrMusic();
+                saveSelectedToDownloadsOrMusic(object, group);
                 break;
             }
             case OPTION_ADD_TO_GIFS: {
@@ -36616,7 +36620,7 @@ public class ChatActivity extends BaseFragment implements
         closeMenu(!preserveDim);
     }
 
-    private void saveSelectedToDownloadsOrMusic() {
+    private void saveSelectedToDownloadsOrMusic(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         boolean isMusic = selectedObject.isMusic();
         boolean isDocument = selectedObject.isDocument();
 
@@ -36733,7 +36737,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
-    private boolean hasRoutableDocument() {
+    private boolean hasRoutableDocument(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         if (selectedObjectGroup != null) {
             for (MessageObject object : selectedObjectGroup.messages) {
                 if (object != null && object.getDocument() != null) {
@@ -36746,25 +36750,25 @@ public class ChatActivity extends BaseFragment implements
     }
 
     // true berarti unduhan sudah ditangani Rout-DM atau lewat pemilih mesin unduh.
-    private boolean maybeRouteToRoutDm() {
+    private boolean maybeRouteToRoutDm(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         int choice = NekoConfig.downloadManagerChoice;
         if (choice == NekoConfig.DOWNLOAD_MANAGER_BUILTIN || getParentActivity() == null) {
             return false;
         }
-        if (!hasRoutableDocument()) {
+        if (!hasRoutableDocument(selectedObject, selectedObjectGroup)) {
             return false;
         }
         if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
-            return sendSelectedToRoutDm();
+            return sendSelectedToRoutDm(selectedObject, selectedObjectGroup);
         }
         if (!RoutDmBridge.isInstalled(getParentActivity())) {
             return false;
         }
-        showDownloadEngineChooser();
+        showDownloadEngineChooser(selectedObject, selectedObjectGroup);
         return true;
     }
 
-    private void showDownloadEngineChooser() {
+    private void showDownloadEngineChooser(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         if (getParentActivity() == null) {
             return;
         }
@@ -36774,18 +36778,18 @@ public class ChatActivity extends BaseFragment implements
                 LocaleController.getString(R.string.DownloadManagerBuiltin),
                 LocaleController.getString(R.string.DownloadManagerRoutDm)}, (dialog, which) -> {
             if (which == 1) {
-                if (!sendSelectedToRoutDm()) {
+                if (!sendSelectedToRoutDm(selectedObject, selectedObjectGroup)) {
                     showRoutDmUnavailable();
                 }
             } else {
-                saveSelectedToDownloadsOrMusic();
+                saveSelectedToDownloadsOrMusic(selectedObject, selectedObjectGroup);
             }
         });
         showDialog(builder.create());
     }
 
     // Mengirim berkas terpilih ke Rout-DM lewat content:// agar hanya Rout-DM yang menulis hasilnya.
-    private boolean sendSelectedToRoutDm() {
+    private boolean sendSelectedToRoutDm(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         if (getParentActivity() == null) {
             return false;
         }

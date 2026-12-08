@@ -31,6 +31,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.tgnet.TLRPC;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 
@@ -145,6 +146,11 @@ public class MediaStreamingProvider extends ContentProvider {
         if (!"r".equals(mode)) {
             throw new SecurityException("Can only open files for read");
         }
+        var localPath = uri.getQueryParameter("local");
+        if (localPath != null) {
+            // Berkas sudah ada di perangkat, jadi dibaca langsung tanpa MTProto.
+            return ParcelFileDescriptor.open(new File(localPath), ParcelFileDescriptor.MODE_READ_ONLY);
+        }
         var callback = new StreamingProxyFileDescriptorCallback(uri);
         try {
             return storageManager.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, callbackHandler);
@@ -158,14 +164,32 @@ public class MediaStreamingProvider extends ContentProvider {
     @RequiresApi(api = Build.VERSION_CODES.O)
     public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent) {
         var uri = FileStreamLoadOperation.prepareUri(currentAccount, document, parent);
-        if (uri == null || !"tg".equals(uri.getScheme())) {
+        if (uri == null) {
             return null;
         }
 
+        var filename = FileLoader.getDocumentFileName(document);
         var builder = uri.buildUpon();
         builder.scheme("content");
         builder.authority(ApplicationLoader.getApplicationId() + ".streaming");
-        builder.path(FileLoader.getDocumentFileName(document));
+        builder.path(filename);
+
+        if ("file".equals(uri.getScheme())) {
+            // Berkas sudah ada di perangkat: sajikan dari disk, bukan lewat MTProto.
+            var path = uri.getPath();
+            var file = path == null ? null : new File(path);
+            if (file == null || !file.exists()) {
+                return null;
+            }
+            builder.appendQueryParameter("local", file.getAbsolutePath());
+            builder.appendQueryParameter("size", Long.toString(file.length()));
+            builder.appendQueryParameter("name", filename);
+            builder.appendQueryParameter("mime", document.mime_type != null ? document.mime_type : "application/octet-stream");
+            return builder.build();
+        }
+        if (!"tg".equals(uri.getScheme())) {
+            return null;
+        }
 
         return builder.build();
     }

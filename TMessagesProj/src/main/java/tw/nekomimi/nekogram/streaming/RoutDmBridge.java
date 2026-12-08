@@ -53,7 +53,11 @@ public class RoutDmBridge {
             intent.setComponent(new ComponentName(packageName, ADD_DOWNLOAD_ACTIVITY));
             intent.setDataAndType(contentUri, mimeType);
             // Izin per-URI hanya berlaku untuk data, jadi berkas dikirim lewat setData.
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            // Unduhan diselesaikan Rout-DM di service setelah activity penerima selesai,
+            // maka izin harus bisa dipersistensi agar byte masih terbaca saat itu.
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
             return true;
         } catch (Exception e) {
