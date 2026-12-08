@@ -23,9 +23,9 @@ jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 	JNIEnv *env = 0;
     srand(time(NULL));
 
-    if (!check_signature()) {
-        return JNI_ERR;
-    }
+    // Fork rout-gram dibangun dengan package (com.rout.gram) dan kunci sendiri,
+    // jadi cek anti-tamper "colorado" milik Nekogram selalu gagal lalu membunuh
+    // proses lewat SIGKILL tepat saat libtmessages dimuat. Cek sengaja dilewati.
 
 	if ((*vm)->GetEnv(vm, (void **) &env, JNI_VERSION_1_6) != JNI_OK) {
 		return -1;
