@@ -96,6 +96,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rout-gram-debug-arm64-v8a
-          path: ${{ github.workspace }}/**/build/outputs/**/*.apk
+          path: |
+            TMessagesProj_App/build/intermediates/apk/**/*.apk
+            TMessagesProj_App/build/outputs/**/*.apk
           if-no-files-found: error
           archive: false
