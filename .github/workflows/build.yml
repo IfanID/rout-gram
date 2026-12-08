@@ -85,9 +85,17 @@ jobs:
       - name: Build debug (arm64-v8a)
         run: ./gradlew assembleDebug -Pandroid.injected.build.abi=arm64-v8a
 
+      - name: Show APK outputs
+        run: |
+          echo "== berkas .apk di luar jni =="
+          find . -name '*.apk' -not -path './TMessagesProj/jni/*' -print -exec ls -la {} \;
+          echo "== isi TMessagesProj_App/build/outputs =="
+          ls -laR TMessagesProj_App/build/outputs 2>/dev/null || echo "(dir tidak ada)"
+
       - name: Upload debug arm64-v8a apk
         uses: actions/upload-artifact@v7
         with:
           name: rout-gram-debug-arm64-v8a
-          path: TMessagesProj_App/build/outputs/apk/debug/*.apk
+          path: ${{ github.workspace }}/**/build/outputs/**/*.apk
+          if-no-files-found: error
           archive: false
