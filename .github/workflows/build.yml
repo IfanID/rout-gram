@@ -100,4 +100,3 @@ jobs:
             TMessagesProj_App/build/intermediates/apk/**/*.apk
             TMessagesProj_App/build/outputs/**/*.apk
           if-no-files-found: error
-          archive: false
