@@ -64,7 +64,7 @@ android {
             if (localProperties.getProperty("storeFile") != null) {
                 signingConfig signingConfigs.sign
             }
-            applicationIdSuffix ".beta"
+            applicationIdSuffix ".dev"
         }
 
         release {
