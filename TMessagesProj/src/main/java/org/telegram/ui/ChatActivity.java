@@ -392,6 +392,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -4066,18 +4067,10 @@ public class ChatActivity extends BaseFragment implements
                         selectedMessagesCanCopyIds[a].clear();
                         selectedMessagesCanStarIds[a].clear();
                     }
-                    boolean isMusic = canSaveMusicCount > 0;
                     hideActionMode();
                     updatePinnedMessageView(true);
                     updateVisibleRows();
-                    MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
-                        if (count > 0) {
-                            if (getParentActivity() == null) {
-                                return;
-                            }
-                            BulletinFactory.of(ChatActivity.this).createDownloadBulletin(isMusic ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
-                        }
-                    });
+                    routeSelectedObjectsToDownload(messageObjects);
                 } else if (id == chat_enc_timer) {
                     if (getParentActivity() == null) {
                         return;
@@ -36736,6 +36729,26 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    // Menyimpan daftar objek lewat mesin bawaan dan menampilkan bulletin hasilnya.
+    private void saveObjectsToDownloadsOrMusic(ArrayList<MessageObject> objects) {
+        if (getParentActivity() == null || objects.isEmpty()) {
+            return;
+        }
+        boolean isMusic = false;
+        for (MessageObject object : objects) {
+            if (object.isMusic()) {
+                isMusic = true;
+                break;
+            }
+        }
+        final boolean isMusicFinal = isMusic;
+        MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), objects, (count) -> {
+            if (count > 0 && getParentActivity() != null) {
+                BulletinFactory.of(this).createDownloadBulletin(isMusicFinal ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
+            }
+        });
+    }
+
     // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
     private boolean hasRoutableDocument(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         if (selectedObjectGroup != null) {
@@ -36758,17 +36771,79 @@ public class ChatActivity extends BaseFragment implements
         if (!hasRoutableDocument(selectedObject, selectedObjectGroup)) {
             return false;
         }
+        ArrayList<MessageObject> objects = collectSelectedObjects(selectedObject, selectedObjectGroup);
         if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
-            return sendSelectedToRoutDm(selectedObject, selectedObjectGroup);
+            ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+            if (notSent.size() == objects.size()) {
+                return false;
+            }
+            if (!notSent.isEmpty()) {
+                saveObjectsToDownloadsOrMusic(notSent);
+            }
+            return true;
         }
         if (!RoutDmBridge.isInstalled(getParentActivity())) {
             return false;
         }
-        showDownloadEngineChooser(selectedObject, selectedObjectGroup);
+        showDownloadEngineChooser(objects, this::saveObjectsToDownloadsOrMusic);
         return true;
     }
 
-    private void showDownloadEngineChooser(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
+    // Menyalurkan unduhan dari tombol action bar: tampilkan pemilih mesin bila perlu,
+    // lalu sisanya disimpan lewat mesin bawaan.
+    private void routeSelectedObjectsToDownload(ArrayList<MessageObject> objects) {
+        if (objects.isEmpty() || getParentActivity() == null) {
+            return;
+        }
+        int choice = NekoConfig.downloadManagerChoice;
+        if (!hasRoutableDocument(objects) || choice == NekoConfig.DOWNLOAD_MANAGER_BUILTIN) {
+            saveObjectsToDownloadsOrMusic(objects);
+            return;
+        }
+        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
+            ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+            if (notSent.size() == objects.size()) {
+                saveObjectsToDownloadsOrMusic(objects);
+            } else if (!notSent.isEmpty()) {
+                saveObjectsToDownloadsOrMusic(notSent);
+            }
+            return;
+        }
+        if (!RoutDmBridge.isInstalled(getParentActivity())) {
+            saveObjectsToDownloadsOrMusic(objects);
+            return;
+        }
+        showDownloadEngineChooser(objects, this::saveObjectsToDownloadsOrMusic);
+    }
+
+    // Daftar objek dari satu objek terpilih atau grupnya, tanpa entri null.
+    private ArrayList<MessageObject> collectSelectedObjects(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
+        ArrayList<MessageObject> objects = new ArrayList<>();
+        if (selectedObjectGroup != null) {
+            for (MessageObject object : selectedObjectGroup.messages) {
+                if (object != null) {
+                    objects.add(object);
+                }
+            }
+        } else if (selectedObject != null) {
+            objects.add(selectedObject);
+        }
+        return objects;
+    }
+
+    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
+    private boolean hasRoutableDocument(ArrayList<MessageObject> objects) {
+        for (MessageObject object : objects) {
+            if (object.getDocument() != null) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Pemilih mesin unduh untuk sebuah daftar objek. builtinSaver dipakai saat user memilih
+    // mesin bawaan, atau untuk sisa objek yang tidak bisa dikirim ke Rout-DM.
+    private void showDownloadEngineChooser(ArrayList<MessageObject> objects, Consumer<ArrayList<MessageObject>> builtinSaver) {
         if (getParentActivity() == null) {
             return;
         }
@@ -36778,46 +36853,37 @@ public class ChatActivity extends BaseFragment implements
                 LocaleController.getString(R.string.DownloadManagerBuiltin),
                 LocaleController.getString(R.string.DownloadManagerRoutDm)}, (dialog, which) -> {
             if (which == 1) {
-                if (!sendSelectedToRoutDm(selectedObject, selectedObjectGroup)) {
+                ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+                if (notSent.size() == objects.size()) {
                     showRoutDmUnavailable();
+                } else if (!notSent.isEmpty()) {
+                    builtinSaver.accept(notSent);
                 }
             } else {
-                saveSelectedToDownloadsOrMusic(selectedObject, selectedObjectGroup);
+                builtinSaver.accept(objects);
             }
         });
         showDialog(builder.create());
     }
 
-    // Mengirim berkas terpilih ke Rout-DM lewat content:// agar hanya Rout-DM yang menulis hasilnya.
-    private boolean sendSelectedToRoutDm(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
+    // Mengirim dokumen yang punya URI streaming ke Rout-DM lewat content:// agar hanya Rout-DM
+    // yang menulis hasilnya. Objek yang tidak terkirim (tanpa dokumen, tanpa URI, atau gagal)
+    // dikembalikan agar bisa jatuh ke mesin bawaan.
+    private ArrayList<MessageObject> sendObjectsToRoutDm(ArrayList<MessageObject> objects) {
+        ArrayList<MessageObject> notSent = new ArrayList<>();
         if (getParentActivity() == null) {
-            return false;
+            notSent.addAll(objects);
+            return notSent;
         }
-        ArrayList<MessageObject> objects = new ArrayList<>();
-        if (selectedObjectGroup != null) {
-            objects.addAll(selectedObjectGroup.messages);
-        } else if (selectedObject != null) {
-            objects.add(selectedObject);
-        }
-        boolean sent = false;
         for (MessageObject object : objects) {
-            if (object == null) {
-                continue;
-            }
             TLRPC.Document document = object.getDocument();
-            if (document == null) {
-                continue;
-            }
-            // Berkas yang sudah ada lokal tidak punya URI streaming, jadi dibiarkan ke unduhan bawaan.
-            Uri uri = MediaStreamingProvider.getStreamingUri(currentAccount, document, object, true);
-            if (uri == null) {
-                continue;
-            }
-            if (RoutDmBridge.send(getParentActivity(), uri, document.mime_type != null ? document.mime_type : "application/octet-stream")) {
-                sent = true;
+            Uri uri = document == null ? null : MediaStreamingProvider.getStreamingUri(currentAccount, document, object, true);
+            boolean sent = uri != null && RoutDmBridge.send(getParentActivity(), uri, document.mime_type != null ? document.mime_type : "application/octet-stream");
+            if (!sent) {
+                notSent.add(object);
             }
         }
-        return sent;
+        return notSent;
     }
 
     private void showRoutDmUnavailable() {
