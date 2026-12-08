@@ -53,6 +53,10 @@ public class NekoConfig {
     public static final int BOOST_AVERAGE = 1;
     public static final int BOOST_EXTREME = 2;
 
+    public static final int DOWNLOAD_MANAGER_ASK = 0;
+    public static final int DOWNLOAD_MANAGER_BUILTIN = 1;
+    public static final int DOWNLOAD_MANAGER_ROUT_DM = 2;
+
     public static final int TRANSCRIBE_AUTO = 0;
     public static final int TRANSCRIBE_PREMIUM = 1;
     public static final int TRANSCRIBE_WORKERSAI = 2;
@@ -68,6 +72,7 @@ public class NekoConfig {
     public static int doubleTapInAction = DOUBLE_TAP_ACTION_REACTION;
     public static int doubleTapOutAction = DOUBLE_TAP_ACTION_REACTION;
     public static int downloadSpeedBoost = BOOST_NONE;
+    public static int downloadManagerChoice = DOWNLOAD_MANAGER_ASK;
     public static int idType = ID_TYPE_API;
     public static int maxRecentStickers = 20;
     public static int nameOrder = 1;
@@ -177,6 +182,7 @@ public class NekoConfig {
             doubleTapInAction = preferences.getInt("doubleTapAction", DOUBLE_TAP_ACTION_REACTION);
             doubleTapOutAction = preferences.getInt("doubleTapOutAction", DOUBLE_TAP_ACTION_REACTION);
             downloadSpeedBoost = preferences.getInt("downloadSpeedBoost2", BOOST_NONE);
+            downloadManagerChoice = preferences.getInt("downloadManagerChoice", DOWNLOAD_MANAGER_ASK);
             idType = preferences.getInt("idType", ID_TYPE_API);
             maxRecentStickers = preferences.getInt("maxRecentStickers", 20);
             nameOrder = preferences.getInt("nameOrder", 1);
@@ -276,6 +282,9 @@ public class NekoConfig {
         }
         if (preferences.contains("downloadSpeedBoost2")) {
             object.addProperty("downloadSpeedBoost2", preferences.getInt("downloadSpeedBoost2", BOOST_NONE));
+        }
+        if (preferences.contains("downloadManagerChoice")) {
+            object.addProperty("downloadManagerChoice", preferences.getInt("downloadManagerChoice", DOWNLOAD_MANAGER_ASK));
         }
         if (preferences.contains("idType")) {
             object.addProperty("idType", preferences.getInt("idType", ID_TYPE_API));
@@ -537,6 +546,9 @@ public class NekoConfig {
         if (object.has("downloadSpeedBoost2")) {
             editor.putInt("downloadSpeedBoost2", object.get("downloadSpeedBoost2").getAsInt());
         }
+        if (object.has("downloadManagerChoice")) {
+            editor.putInt("downloadManagerChoice", object.get("downloadManagerChoice").getAsInt());
+        }
         if (object.has("idType")) {
             editor.putInt("idType", object.get("idType").getAsInt());
         }
@@ -796,6 +808,11 @@ public class NekoConfig {
     public static void setDownloadSpeedBoost(int value) {
         downloadSpeedBoost = value;
         preferences.edit().putInt("downloadSpeedBoost2", value).apply();
+    }
+
+    public static void setDownloadManagerChoice(int value) {
+        downloadManagerChoice = value;
+        preferences.edit().putInt("downloadManagerChoice", value).apply();
     }
 
     public static void setIdType(int value) {

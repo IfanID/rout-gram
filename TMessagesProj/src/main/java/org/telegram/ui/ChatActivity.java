@@ -363,6 +363,7 @@ import tw.nekomimi.nekogram.helpers.MessageHelper;
 import tw.nekomimi.nekogram.helpers.QrHelper;
 import tw.nekomimi.nekogram.helpers.EmojiHelper;
 import tw.nekomimi.nekogram.streaming.MediaStreamingProvider;
+import tw.nekomimi.nekogram.streaming.RoutDmBridge;
 import tw.nekomimi.nekogram.tlv.TlViewer;
 import tw.nekomimi.nekogram.translator.Translator;
 import tw.nekomimi.nekogram.translator.TranslatorSettingsPopupWrapper;
@@ -35923,119 +35924,10 @@ public class ChatActivity extends BaseFragment implements
                     selectedObjectToEditCaption = null;
                     return;
                 }
-                boolean isMusic = selectedObject.isMusic();
-                boolean isDocument = selectedObject.isDocument();
-
-                if (selectedObject.isPoll()) {
-                    final TLRPC.Message omsg = selectedObject.messageOwner;
-                    TLRPC.TL_messageMediaPoll mediaPoll = (TLRPC.TL_messageMediaPoll) omsg.media;
-
-                    final ArrayList<MessageObject> messageObjects = new ArrayList<>();
-                    final TLRPC.MessageMedia mediaPollDescription = PollAttachedMediaPack.getMedia(mediaPoll, PollAttachedMediaPack.INDEX_DESCRIPTION);
-                    final TLRPC.MessageMedia mediaPollExplanation = PollAttachedMediaPack.getMedia(mediaPoll, PollAttachedMediaPack.INDEX_EXPLANATION);
-
-                    if (mediaPollDescription != null && mediaPollDescription.document != null && !MessageObject.isVideoDocument(mediaPollDescription.document)) {
-                        TLRPC.TL_message msg = copy(omsg);
-                        msg.media = mediaPollDescription;
-                        msg.attachPath = PollAttachedMediaPack.getAttachPath(omsg, PollAttachedMediaPack.INDEX_DESCRIPTION);
-                        messageObjects.add(new MessageObject(currentAccount, msg, false, true));
-                        isMusic |= MessageObject.isMusicDocument(mediaPollDescription.document);
-                    }
-                    if (selectedObject.expandedExplanation && mediaPollExplanation != null && mediaPollExplanation.document != null && !MessageObject.isVideoDocument(mediaPollExplanation.document)) {
-                        TLRPC.TL_message msg = copy(omsg);
-                        msg.media = mediaPollExplanation;
-                        msg.attachPath = PollAttachedMediaPack.getAttachPath(omsg, PollAttachedMediaPack.INDEX_EXPLANATION);
-                        messageObjects.add(new MessageObject(currentAccount, msg, false, true));
-                        isMusic |= MessageObject.isMusicDocument(mediaPollExplanation.document);
-                    }
-
-                    final boolean isMusicFinal = isMusic;
-                    MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
-                        if (getParentActivity() == null || fragmentView == null) {
-                            return;
-                        }
-                        if (count > 0) {
-                            BulletinFactory.of(this).createDownloadBulletin(isMusicFinal ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
-                        }
-                    });
-                } else if (isMusic || isDocument) {
-                    ArrayList<MessageObject> messageObjects;
-                    if (selectedObjectGroup != null) {
-                        messageObjects = new ArrayList<>(selectedObjectGroup.messages);
-                    } else {
-                        messageObjects = new ArrayList<>();
-                        messageObjects.add(selectedObject);
-                    }
-                    final boolean isMusicFinal = isMusic;
-                    MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
-                        if (getParentActivity() == null || fragmentView == null) {
-                            return;
-                        }
-                        if (count > 0) {
-                            BulletinFactory.of(this).createDownloadBulletin(isMusicFinal ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
-                        }
-                    });
-                } else if (selectedObject.isLivePhoto()) {
-                    final ArrayList<MessageObject> messageObjects = new ArrayList<>();
-                    messageObjects.add(selectedObject);
-                    MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
-                        if (getParentActivity() == null || fragmentView == null) {
-                            return;
-                        }
-                        if (count > 0) {
-                            BulletinFactory.of(this).createDownloadBulletin(BulletinFactory.FileType.LIVEPHOTO, count, themeDelegate).show();
-                        }
-                    });
-                } else {
-                    boolean video = selectedObject.isVideo();
-                    boolean photo = selectedObject.isPhoto();
-                    boolean gif = selectedObject.isGif();
-                    String fileName = FileLoader.getDocumentFileName(selectedObject.getDocument());
-                    if (TextUtils.isEmpty(fileName)) {
-                        fileName = selectedObject.getFileName();
-                    }
-                    String path = selectedObject.messageOwner.attachPath;
-                    if (path != null && path.length() > 0) {
-                        File temp = new File(path);
-                        if (!temp.exists()) {
-                            path = null;
-                        }
-                    }
-                    if (TextUtils.isEmpty(path)) {
-                        File f = FileLoader.getInstance(currentAccount).getPathToMessage(selectedObject.messageOwner);
-                        if (f != null && f.exists()) {
-                            path = f.getPath();
-                        }
-                    }
-                    if (TextUtils.isEmpty(path) && selectedObject.cachedQuality != null && selectedObject.cachedQuality.isCached()) {
-                        File f = new File(selectedObject.cachedQuality.uri.getPath());
-                        if (f != null && f.exists()) {
-                            path = f.getPath();
-                        }
-                    }
-                    if (TextUtils.isEmpty(path) && selectedObject.qualityToSave != null) {
-                        File f = FileLoader.getInstance(currentAccount).getPathToAttach(selectedObject.qualityToSave, null, false, true);
-                        if (f != null && f.exists()) {
-                            path = f.getPath();
-                        }
-                    }
-                    MediaController.saveFile(path, getParentActivity(), 2, fileName, selectedObject.getDocument() != null ? selectedObject.getDocument().mime_type : "", uri -> {
-                        if (getParentActivity() == null) {
-                            return;
-                        }
-                        final BulletinFactory.FileType fileType;
-                        if (photo) {
-                            fileType = BulletinFactory.FileType.PHOTO_TO_DOWNLOADS;
-                        } else if (video) {
-                            fileType = BulletinFactory.FileType.VIDEO_TO_DOWNLOADS;
-                        } else if (gif) {
-                            fileType = BulletinFactory.FileType.GIF_TO_DOWNLOADS;
-                        } else {
-                            fileType = BulletinFactory.FileType.UNKNOWN;
-                        }
-                        BulletinFactory.of(this).createDownloadBulletin(fileType, themeDelegate).show();
-                    });
+                if (maybeRouteToRoutDm()) {
+                    break;
                 }
+                saveSelectedToDownloadsOrMusic();
                 break;
             }
             case OPTION_ADD_TO_GIFS: {
@@ -36722,6 +36614,213 @@ public class ChatActivity extends BaseFragment implements
         selectedObjectGroup = null;
         selectedObjectToEditCaption = null;
         closeMenu(!preserveDim);
+    }
+
+    private void saveSelectedToDownloadsOrMusic() {
+        boolean isMusic = selectedObject.isMusic();
+        boolean isDocument = selectedObject.isDocument();
+
+        if (selectedObject.isPoll()) {
+            final TLRPC.Message omsg = selectedObject.messageOwner;
+            TLRPC.TL_messageMediaPoll mediaPoll = (TLRPC.TL_messageMediaPoll) omsg.media;
+
+            final ArrayList<MessageObject> messageObjects = new ArrayList<>();
+            final TLRPC.MessageMedia mediaPollDescription = PollAttachedMediaPack.getMedia(mediaPoll, PollAttachedMediaPack.INDEX_DESCRIPTION);
+            final TLRPC.MessageMedia mediaPollExplanation = PollAttachedMediaPack.getMedia(mediaPoll, PollAttachedMediaPack.INDEX_EXPLANATION);
+
+            if (mediaPollDescription != null && mediaPollDescription.document != null && !MessageObject.isVideoDocument(mediaPollDescription.document)) {
+                TLRPC.TL_message msg = copy(omsg);
+                msg.media = mediaPollDescription;
+                msg.attachPath = PollAttachedMediaPack.getAttachPath(omsg, PollAttachedMediaPack.INDEX_DESCRIPTION);
+                messageObjects.add(new MessageObject(currentAccount, msg, false, true));
+                isMusic |= MessageObject.isMusicDocument(mediaPollDescription.document);
+            }
+            if (selectedObject.expandedExplanation && mediaPollExplanation != null && mediaPollExplanation.document != null && !MessageObject.isVideoDocument(mediaPollExplanation.document)) {
+                TLRPC.TL_message msg = copy(omsg);
+                msg.media = mediaPollExplanation;
+                msg.attachPath = PollAttachedMediaPack.getAttachPath(omsg, PollAttachedMediaPack.INDEX_EXPLANATION);
+                messageObjects.add(new MessageObject(currentAccount, msg, false, true));
+                isMusic |= MessageObject.isMusicDocument(mediaPollExplanation.document);
+            }
+
+            final boolean isMusicFinal = isMusic;
+            MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
+                if (getParentActivity() == null || fragmentView == null) {
+                    return;
+                }
+                if (count > 0) {
+                    BulletinFactory.of(this).createDownloadBulletin(isMusicFinal ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
+                }
+            });
+        } else if (isMusic || isDocument) {
+            ArrayList<MessageObject> messageObjects;
+            if (selectedObjectGroup != null) {
+                messageObjects = new ArrayList<>(selectedObjectGroup.messages);
+            } else {
+                messageObjects = new ArrayList<>();
+                messageObjects.add(selectedObject);
+            }
+            final boolean isMusicFinal = isMusic;
+            MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
+                if (getParentActivity() == null || fragmentView == null) {
+                    return;
+                }
+                if (count > 0) {
+                    BulletinFactory.of(this).createDownloadBulletin(isMusicFinal ? BulletinFactory.FileType.AUDIOS : BulletinFactory.FileType.UNKNOWNS, count, themeDelegate).show();
+                }
+            });
+        } else if (selectedObject.isLivePhoto()) {
+            final ArrayList<MessageObject> messageObjects = new ArrayList<>();
+            messageObjects.add(selectedObject);
+            MediaController.saveFilesFromMessages(getParentActivity(), getAccountInstance(), messageObjects, (count) -> {
+                if (getParentActivity() == null || fragmentView == null) {
+                    return;
+                }
+                if (count > 0) {
+                    BulletinFactory.of(this).createDownloadBulletin(BulletinFactory.FileType.LIVEPHOTO, count, themeDelegate).show();
+                }
+            });
+        } else {
+            boolean video = selectedObject.isVideo();
+            boolean photo = selectedObject.isPhoto();
+            boolean gif = selectedObject.isGif();
+            String fileName = FileLoader.getDocumentFileName(selectedObject.getDocument());
+            if (TextUtils.isEmpty(fileName)) {
+                fileName = selectedObject.getFileName();
+            }
+            String path = selectedObject.messageOwner.attachPath;
+            if (path != null && path.length() > 0) {
+                File temp = new File(path);
+                if (!temp.exists()) {
+                    path = null;
+                }
+            }
+            if (TextUtils.isEmpty(path)) {
+                File f = FileLoader.getInstance(currentAccount).getPathToMessage(selectedObject.messageOwner);
+                if (f != null && f.exists()) {
+                    path = f.getPath();
+                }
+            }
+            if (TextUtils.isEmpty(path) && selectedObject.cachedQuality != null && selectedObject.cachedQuality.isCached()) {
+                File f = new File(selectedObject.cachedQuality.uri.getPath());
+                if (f != null && f.exists()) {
+                    path = f.getPath();
+                }
+            }
+            if (TextUtils.isEmpty(path) && selectedObject.qualityToSave != null) {
+                File f = FileLoader.getInstance(currentAccount).getPathToAttach(selectedObject.qualityToSave, null, false, true);
+                if (f != null && f.exists()) {
+                    path = f.getPath();
+                }
+            }
+            MediaController.saveFile(path, getParentActivity(), 2, fileName, selectedObject.getDocument() != null ? selectedObject.getDocument().mime_type : "", uri -> {
+                if (getParentActivity() == null) {
+                    return;
+                }
+                final BulletinFactory.FileType fileType;
+                if (photo) {
+                    fileType = BulletinFactory.FileType.PHOTO_TO_DOWNLOADS;
+                } else if (video) {
+                    fileType = BulletinFactory.FileType.VIDEO_TO_DOWNLOADS;
+                } else if (gif) {
+                    fileType = BulletinFactory.FileType.GIF_TO_DOWNLOADS;
+                } else {
+                    fileType = BulletinFactory.FileType.UNKNOWN;
+                }
+                BulletinFactory.of(this).createDownloadBulletin(fileType, themeDelegate).show();
+            });
+        }
+    }
+
+    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
+    private boolean hasRoutableDocument() {
+        if (selectedObjectGroup != null) {
+            for (MessageObject object : selectedObjectGroup.messages) {
+                if (object != null && object.getDocument() != null) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return selectedObject != null && selectedObject.getDocument() != null;
+    }
+
+    // true berarti unduhan sudah ditangani Rout-DM atau lewat pemilih mesin unduh.
+    private boolean maybeRouteToRoutDm() {
+        int choice = NekoConfig.downloadManagerChoice;
+        if (choice == NekoConfig.DOWNLOAD_MANAGER_BUILTIN || getParentActivity() == null) {
+            return false;
+        }
+        if (!hasRoutableDocument()) {
+            return false;
+        }
+        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
+            return sendSelectedToRoutDm();
+        }
+        if (!RoutDmBridge.isInstalled(getParentActivity())) {
+            return false;
+        }
+        showDownloadEngineChooser();
+        return true;
+    }
+
+    private void showDownloadEngineChooser() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), themeDelegate);
+        builder.setTitle(LocaleController.getString(R.string.DownloadVia));
+        builder.setItems(new CharSequence[]{
+                LocaleController.getString(R.string.DownloadManagerBuiltin),
+                LocaleController.getString(R.string.DownloadManagerRoutDm)}, (dialog, which) -> {
+            if (which == 1) {
+                if (!sendSelectedToRoutDm()) {
+                    showRoutDmUnavailable();
+                }
+            } else {
+                saveSelectedToDownloadsOrMusic();
+            }
+        });
+        showDialog(builder.create());
+    }
+
+    // Mengirim berkas terpilih ke Rout-DM lewat content:// agar hanya Rout-DM yang menulis hasilnya.
+    private boolean sendSelectedToRoutDm() {
+        if (getParentActivity() == null) {
+            return false;
+        }
+        ArrayList<MessageObject> objects = new ArrayList<>();
+        if (selectedObjectGroup != null) {
+            objects.addAll(selectedObjectGroup.messages);
+        } else if (selectedObject != null) {
+            objects.add(selectedObject);
+        }
+        boolean sent = false;
+        for (MessageObject object : objects) {
+            if (object == null) {
+                continue;
+            }
+            TLRPC.Document document = object.getDocument();
+            if (document == null) {
+                continue;
+            }
+            // Berkas yang sudah ada lokal tidak punya URI streaming, jadi dibiarkan ke unduhan bawaan.
+            Uri uri = MediaStreamingProvider.getStreamingUri(currentAccount, document, object);
+            if (uri == null) {
+                continue;
+            }
+            if (RoutDmBridge.send(getParentActivity(), uri, document.mime_type != null ? document.mime_type : "application/octet-stream")) {
+                sent = true;
+            }
+        }
+        return sent;
+    }
+
+    private void showRoutDmUnavailable() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.DownloadManagerRoutDmFailed)).show();
     }
 
     private boolean processSelectedOptionLongClick(int option) {

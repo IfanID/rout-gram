@@ -34,6 +34,7 @@ import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
 public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
 
     private final int downloadSpeedBoostRow = rowId++;
+    private final int downloadManagerRow = rowId++;
     private final int localCustomEmojiRow = rowId++;
     private final int autoInlineBotRow = rowId++;
     private final int forceFontWeightFallbackRow = rowId++;
@@ -61,6 +62,13 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
                 default -> LocaleController.getString(R.string.DownloadSpeedBoostAverage);
             }).slug("downloadSpeedBoost"));
         }
+        items.add(TextSettingsCellFactory.of(downloadManagerRow, LocaleController.getString(R.string.DownloadManager), switch (NekoConfig.downloadManagerChoice) {
+            case NekoConfig.DOWNLOAD_MANAGER_BUILTIN ->
+                    LocaleController.getString(R.string.DownloadManagerBuiltin);
+            case NekoConfig.DOWNLOAD_MANAGER_ROUT_DM ->
+                    LocaleController.getString(R.string.DownloadManagerRoutDm);
+            default -> LocaleController.getString(R.string.DownloadManagerAsk);
+        }).slug("downloadManager"));
         items.add(UItem.asCheck(localCustomEmojiRow, LocaleController.getString(R.string.LocalCustomEmoji)).slug("localCustomEmoji").setChecked(NekoConfig.localCustomEmoji));
         items.add(UItem.asCheck(autoInlineBotRow, LocaleController.getString(R.string.AutoInlineBot), LocaleController.getString(R.string.AutoInlineBotDesc)).slug("autoInlineBot").setChecked(NekoConfig.autoInlineBot));
         items.add(UItem.asCheck(forceFontWeightFallbackRow, LocaleController.getString(R.string.ForceFontWeightFallback)).slug("forceFontWeightFallback").setChecked(NekoConfig.forceFontWeightFallback));
@@ -185,6 +193,19 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
             types.add(NekoConfig.BOOST_EXTREME);
             showPopup(arrayList, types.indexOf(NekoConfig.downloadSpeedBoost), item, view, i -> {
                 NekoConfig.setDownloadSpeedBoost(types.get(i));
+                listView.adapter.notifyItemChanged(position, PARTIAL);
+            });
+        } else if (id == downloadManagerRow) {
+            ArrayList<String> arrayList = new ArrayList<>();
+            ArrayList<Integer> types = new ArrayList<>();
+            arrayList.add(LocaleController.getString(R.string.DownloadManagerAsk));
+            types.add(NekoConfig.DOWNLOAD_MANAGER_ASK);
+            arrayList.add(LocaleController.getString(R.string.DownloadManagerBuiltin));
+            types.add(NekoConfig.DOWNLOAD_MANAGER_BUILTIN);
+            arrayList.add(LocaleController.getString(R.string.DownloadManagerRoutDm));
+            types.add(NekoConfig.DOWNLOAD_MANAGER_ROUT_DM);
+            showPopup(arrayList, types.indexOf(NekoConfig.downloadManagerChoice), item, view, i -> {
+                NekoConfig.setDownloadManagerChoice(types.get(i));
                 listView.adapter.notifyItemChanged(position, PARTIAL);
             });
         } else if (id == sendBugReportRow) {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="Nekogram" translatable="false">Nekogram</string>
-    <string name="NekogramBeta" translatable="false">Nekogram Beta</string>
+    <string name="Nekogram" translatable="false">Rout Gram</string>
+    <string name="NekogramBeta" translatable="false">Rout Gram Beta</string>
     <string name="NekoSettings">Neko Settings</string>
     <string name="PreferIPv6">Prefer connecting through IPv6</string>
     <string name="MessageMenu">Message menu</string>
@@ -351,6 +351,13 @@
     <string name="InvalidPassQr">Invalid Passkey QR</string>
     <string name="HideNewsFromNav">Hide from bottom navigation</string>
     <string name="HideNewsForYou">Hide For you</string>
+
+    <string name="DownloadManager">Download manager</string>
+    <string name="DownloadManagerAsk">Ask every time</string>
+    <string name="DownloadManagerBuiltin">Rout Gram</string>
+    <string name="DownloadManagerRoutDm">Rout-DM</string>
+    <string name="DownloadManagerRoutDmFailed">Rout-DM could not start the download</string>
+    <string name="DownloadVia">Download with</string>
 
     <!-- Accessibility -->
     <string name="AccessibilitySettings">Accessibility settings</string>

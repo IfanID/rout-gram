@@ -153,9 +153,10 @@ public class MediaStreamingProvider extends ContentProvider {
         }
     }
 
+    // Publik agar Rout-DM bisa membaca berkas Telegram yang sama lewat grant izin per-URI.
     @Nullable
     @RequiresApi(api = Build.VERSION_CODES.O)
-    private static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent) {
+    public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent) {
         var uri = FileStreamLoadOperation.prepareUri(currentAccount, document, parent);
         if (uri == null || !"tg".equals(uri.getScheme())) {
             return null;
