@@ -36809,7 +36809,7 @@ public class ChatActivity extends BaseFragment implements
                 continue;
             }
             // Berkas yang sudah ada lokal tidak punya URI streaming, jadi dibiarkan ke unduhan bawaan.
-            Uri uri = MediaStreamingProvider.getStreamingUri(currentAccount, document, object);
+            Uri uri = MediaStreamingProvider.getStreamingUri(currentAccount, document, object, true);
             if (uri == null) {
                 continue;
             }

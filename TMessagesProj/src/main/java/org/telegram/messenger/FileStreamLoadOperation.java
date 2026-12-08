@@ -56,6 +56,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     private Object parentObject;
     private int currentAccount;
     File currentFile;
+    // Stream ini melayani aplikasi luar (Rout-DM), jadi tidak boleh memunculkan progress di chat.
+    private boolean handoff;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -105,9 +107,10 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
             document.attributes.add(new TLRPC.TL_documentAttributeAudio());
         }
         allStreams.put(document.id, this);
+        handoff = "1".equals(uri.getQueryParameter("handoff"));
         currentOffset = dataSpec.position;
         requestedLength = dataSpec.length;
-        loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, null, parentObject, currentOffset, false, getCurrentPriority());
+        loadOperation = startStreamLoad(currentOffset);
         bytesTransferred = 0;
         bytesRemaining = document.size - dataSpec.position;
         if (requestedLength != C.LENGTH_UNSET) {
@@ -145,6 +148,15 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         return FileLoader.PRIORITY_HIGH;
     }
 
+    // Handoff (Rout-DM) memakai jalur senyap supaya tidak ada progress unduhan di chat.
+    private FileLoadOperation startStreamLoad(long offset) {
+        var fileLoader = FileLoader.getInstance(currentAccount);
+        if (handoff) {
+            return fileLoader.loadStreamFileSilent(this, document, parentObject, offset, getCurrentPriority());
+        }
+        return fileLoader.loadStreamFile(this, document, null, parentObject, offset, false, getCurrentPriority());
+    }
+
     @Override
     public int read(byte[] buffer, int offset, int readLength) throws IOException {
         if (readLength == 0) {
@@ -164,7 +176,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     availableLength = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, readLength)[0];
                     if (availableLength == 0) {
                         countDownLatch = new CountDownLatch(1);
-                        FileLoadOperation loadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, null, parentObject, currentOffset, false, getCurrentPriority());
+                        FileLoadOperation loadOperation = startStreamLoad(currentOffset);
                         if (this.loadOperation != loadOperation) {
 //                            FileLog.e("FileStreamLoadOperation " + document.id + " read: changed operation!");
                             this.loadOperation.removeStreamListener(this);
@@ -205,7 +217,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                             } catch (Throwable e) {
                                 if (loadOperation.isFinished() && !currentFile.exists()) {
                                     FileLoader.getInstance(currentAccount).cancelLoadFile(loadOperation.getFileName());
-                                    FileLoadOperation newLoadOperation = FileLoader.getInstance(currentAccount).loadStreamFile(this, document, null, parentObject, currentOffset, false, getCurrentPriority());
+                                    FileLoadOperation newLoadOperation = startStreamLoad(currentOffset);
                                     if (this.loadOperation != newLoadOperation) {
 //                            FileLog.e("FileStreamLoadOperation " + document.id + " read: changed operation!");
                                         this.loadOperation.removeStreamListener(this);

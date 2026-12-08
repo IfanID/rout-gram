@@ -590,6 +590,29 @@ public class FileLoader extends BaseController {
         }
     }
 
+    // Handoff ke Rout-DM: buang salinan cache privat yang dibuat khusus untuk stream.
+    // Hanya berkas di cache yang disentuh, jadi berkas simpanan user tetap aman.
+    public void deleteHandoffCache(TLRPC.Document document) {
+        if (document == null) {
+            return;
+        }
+        final String fileName = getAttachFileName(document);
+        fileLoaderQueue.postRunnable(() -> {
+            File cacheDir = getDirectory(MEDIA_DIR_CACHE);
+            if (cacheDir == null) {
+                return;
+            }
+            try {
+                File file = new File(cacheDir, fileName);
+                if (file.exists() && !file.delete()) {
+                    file.deleteOnExit();
+                }
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
     private void cancelLoadFile(final TLRPC.Document document, final SecureDocument secureDocument, final WebFile webDocument, final TLRPC.FileLocation location, final String locationExt, String name, boolean deleteFile) {
         if (location == null && document == null && webDocument == null && secureDocument == null && TextUtils.isEmpty(name)) {
             return;
@@ -821,7 +844,7 @@ public class FileLoader extends BaseController {
     }
 
 
-    private FileLoadOperation loadFileInternal(final TLRPC.Document document, final SecureDocument secureDocument, final WebFile webDocument, TLRPC.TL_fileLocationToBeDeprecated location, final ImageLocation imageLocation, Object parentObject, final String locationExt, final long locationSize, int priority, FileLoadOperationStream stream, final long streamOffset, boolean streamPriority, final int cacheType) {
+    private FileLoadOperation loadFileInternal(final TLRPC.Document document, final SecureDocument secureDocument, final WebFile webDocument, TLRPC.TL_fileLocationToBeDeprecated location, final ImageLocation imageLocation, Object parentObject, final String locationExt, final long locationSize, int priority, FileLoadOperationStream stream, final long streamOffset, boolean streamPriority, final int cacheType, final boolean silent) {
         String fileName;
         if (location != null) {
             fileName = getAttachFileName(location, locationExt);
@@ -841,7 +864,9 @@ public class FileLoader extends BaseController {
             FileLog.e(new RuntimeException("cant get hash from " + document));
             return null;
         }
-        if (cacheType != 10 && !TextUtils.isEmpty(fileName) && !fileName.contains("" + Integer.MIN_VALUE)) {
+        // Stream senyap (mis. berkas yang diserahkan ke Rout-DM) tidak didaftarkan di UI
+        // agar chat tidak menampilkan progress unduhan kedua.
+        if (!silent && cacheType != 10 && !TextUtils.isEmpty(fileName) && !fileName.contains("" + Integer.MIN_VALUE)) {
             loadOperationPathsUI.put(fileName, new LoadOperationUIObject());
         }
 
@@ -855,7 +880,7 @@ public class FileLoader extends BaseController {
         priority = getPriorityValue(priority);
 
         if (operation != null) {
-            if (cacheType != 10 && operation.isPreloadVideoOperation()) {
+            if (!silent && cacheType != 10 && operation.isPreloadVideoOperation()) {
                 operation.setIsPreloadVideoOperation(false);
             }
             operation.setForceRequest(priority > 0);
@@ -931,7 +956,11 @@ public class FileLoader extends BaseController {
 
         String storeFileName = fileName;
 
-        if (cacheType == 0 || cacheType == 10 || isStory) {
+        if (silent) {
+            // Handoff ke Rout-DM: simpan hanya di cache privat, agar tidak muncul
+            // salinan di "Telegram Video/Documents" seperti unduhan biasa.
+            storeDir = getDirectory(MEDIA_DIR_CACHE);
+        } else if (cacheType == 0 || cacheType == 10 || isStory) {
             if (documentId != 0) {
                 String path = getFileDatabase().getPath(documentId, dcId, type, true);
                 boolean customPath = false;
@@ -1014,14 +1043,16 @@ public class FileLoader extends BaseController {
                 }
                 if (parentObject instanceof MessageObject) {
                     MessageObject messageObject = (MessageObject) parentObject;
-                    if (document != null && messageObject.putInDownloadsStore) {
+                    if (!silent && document != null && messageObject.putInDownloadsStore) {
                         getDownloadController().onDownloadComplete(messageObject);
                     }
                 }
 
                 if (!operation.isPreloadVideoOperation()) {
                     loadOperationPathsUI.remove(fileName);
-                    if (delegate != null) {
+                    // Handoff Rout-DM tidak memberi tahu UI chat: dari sudut pandang user,
+                    // Rout Gram tidak mengunduh berkas ini.
+                    if (delegate != null && !silent) {
                         delegate.fileDidLoaded(fileName, finalFile, parentObject, finalType);
                     }
                 }
@@ -1033,20 +1064,20 @@ public class FileLoader extends BaseController {
             public void didFailedLoadingFile(FileLoadOperation operation, int reason) {
                 loadOperationPathsUI.remove(fileName);
                 checkDownloadQueue(operation, operation.getQueue());
-                if (delegate != null) {
+                if (delegate != null && !silent) {
                     delegate.fileDidFailedLoad(fileName, reason);
                 }
 
-                if (document != null && parentObject instanceof MessageObject && reason == 0) {
+                if (!silent && document != null && parentObject instanceof MessageObject && reason == 0) {
                     getDownloadController().onDownloadFail((MessageObject) parentObject, reason);
-                } else if (reason == -1) {
+                } else if (!silent && reason == -1) {
                     LaunchActivity.checkFreeDiscSpaceStatic(2);
                 }
             }
 
             @Override
             public void didChangedLoadProgress(FileLoadOperation operation, long uploadedSize, long totalSize) {
-                if (delegate != null) {
+                if (delegate != null && !silent) {
                     delegate.fileLoadProgressChanged(operation, fileName, uploadedSize, totalSize);
                 }
             }
@@ -1164,7 +1195,7 @@ public class FileLoader extends BaseController {
         } else {
             fileName = null;
         }
-        Runnable runnable = () -> loadFileInternal(document, secureDocument, webDocument, location, imageLocation, parentObject, locationExt, locationSize, priority, null, 0, false, cacheType);
+        Runnable runnable = () -> loadFileInternal(document, secureDocument, webDocument, location, imageLocation, parentObject, locationExt, locationSize, priority, null, 0, false, cacheType, false);
         if (cacheType != 10 && !TextUtils.isEmpty(fileName) && !fileName.contains("" + Integer.MIN_VALUE)) {
             LoadOperationUIObject uiObject = new FileLoader.LoadOperationUIObject();
             uiObject.loadInternalRunnable = runnable;
@@ -1178,18 +1209,32 @@ public class FileLoader extends BaseController {
     private static final FileLoadOperationStream pendingPlayerStream = () -> {};
 
     public void startVideoStream(TLRPC.Document document, Object parentObject) {
-        fileLoaderQueue.postRunnable(() -> loadFileInternal(document, null, null, null, null, parentObject, null, 0, FileStreamLoadOperation.getStreamPrioriy(document), pendingPlayerStream, 0, false, 0));
+        fileLoaderQueue.postRunnable(() -> loadFileInternal(document, null, null, null, null, parentObject, null, 0, FileStreamLoadOperation.getStreamPrioriy(document), pendingPlayerStream, 0, false, 0, false));
     }
 
     protected FileLoadOperation loadStreamFile(final FileLoadOperationStream stream, final TLRPC.Document document, final ImageLocation location, final Object parentObject, final long offset, final boolean priority, int loadingPriority) {
-        return loadStreamFile(stream, document, location, parentObject, offset, priority, loadingPriority, document == null ? 1 : 0);
+        return loadStreamFile(stream, document, location, parentObject, offset, priority, loadingPriority, document == null ? 1 : 0, false);
+    }
+
+    // Varian senyap: byte mengalir untuk pihak luar (Rout-DM) tanpa memunculkan progress di chat.
+    public FileLoadOperation loadStreamFileSilent(final FileLoadOperationStream stream, final TLRPC.Document document, final Object parentObject, final long offset, int loadingPriority) {
+        return loadStreamFile(stream, document, null, parentObject, offset, false, loadingPriority, 0, true);
+    }
+
+    // Operasi unduhan yang sedang jalan untuk dokumen ini, dipakai untuk pause/resume/batal.
+    public FileLoadOperation getLoadOperation(TLRPC.Document document) {
+        return document == null ? null : loadOperationPaths.get(getAttachFileName(document));
     }
 
     protected FileLoadOperation loadStreamFile(final FileLoadOperationStream stream, final TLRPC.Document document, final ImageLocation location, final Object parentObject, final long offset, final boolean priority, int loadingPriority, int cacheType) {
+        return loadStreamFile(stream, document, location, parentObject, offset, priority, loadingPriority, cacheType, false);
+    }
+
+    private FileLoadOperation loadStreamFile(final FileLoadOperationStream stream, final TLRPC.Document document, final ImageLocation location, final Object parentObject, final long offset, final boolean priority, int loadingPriority, int cacheType, final boolean silent) {
         final CountDownLatch semaphore = new CountDownLatch(1);
         final FileLoadOperation[] result = new FileLoadOperation[1];
         fileLoaderQueue.postRunnable(() -> {
-            result[0] = loadFileInternal(document, null, null, document == null && location != null ? location.location : null, location, parentObject, document == null && location != null ? "mp4" : null, document == null && location != null ? location.currentSize : 0, loadingPriority, stream, offset, priority, cacheType);
+            result[0] = loadFileInternal(document, null, null, document == null && location != null ? location.location : null, location, parentObject, document == null && location != null ? "mp4" : null, document == null && location != null ? location.currentSize : 0, loadingPriority, stream, offset, priority, cacheType, silent);
             semaphore.countDown();
         });
         awaitFileLoadOperation(semaphore, true);

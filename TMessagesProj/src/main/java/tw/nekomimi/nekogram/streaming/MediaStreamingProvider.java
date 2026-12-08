@@ -8,6 +8,7 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.ParcelFileDescriptor;
@@ -29,6 +30,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
+import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.File;
@@ -137,6 +139,70 @@ public class MediaStreamingProvider extends ContentProvider {
         return mime == null ? "video/mp4" : mime;
     }
 
+    // Rout-DM mengabari keadaan unduhan supaya pengambilan byte di sini ikut berhenti/lanjut.
+    @Nullable
+    @Override
+    public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
+        if (arg != null) {
+            var uri = Uri.parse(arg);
+            var accountParam = uri.getQueryParameter("account");
+            if (accountParam != null) {
+                var document = buildDocumentFromUri(uri);
+                if (document != null) {
+                    var fileLoader = FileLoader.getInstance(Utilities.parseInt(accountParam));
+                    switch (method) {
+                        case "pause": {
+                            var operation = fileLoader.getLoadOperation(document);
+                            if (operation != null) {
+                                operation.pause();
+                            }
+                            break;
+                        }
+                        case "resume": {
+                            var operation = fileLoader.getLoadOperation(document);
+                            if (operation != null) {
+                                operation.start();
+                            }
+                            break;
+                        }
+                        case "cancel": {
+                            // Unduhan Rout-DM dibatalkan: hentikan prefetch lalu buang salinan cache di sini.
+                            fileLoader.cancelLoadFile(document, true);
+                            fileLoader.deleteHandoffCache(document);
+                            break;
+                        }
+                        case "completed": {
+                            // Unduhan Rout-DM selesai: tidak perlu prefetch lagi, buang salinan cache.
+                            fileLoader.deleteHandoffCache(document);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return Bundle.EMPTY;
+    }
+
+    // Rekonstruksi dokumen dari parameter URI, sama seperti FileStreamLoadOperation.open().
+    private static TLRPC.Document buildDocumentFromUri(Uri uri) {
+        try {
+            var document = new TLRPC.TL_document();
+            document.access_hash = Utilities.parseLong(uri.getQueryParameter("hash"));
+            document.id = Utilities.parseLong(uri.getQueryParameter("id"));
+            document.size = Utilities.parseLong(uri.getQueryParameter("size"));
+            document.dc_id = Utilities.parseInt(uri.getQueryParameter("dc"));
+            document.mime_type = uri.getQueryParameter("mime");
+            document.file_reference = Utilities.hexToBytes(uri.getQueryParameter("reference"));
+            var filename = new TLRPC.TL_documentAttributeFilename();
+            filename.file_name = uri.getQueryParameter("name");
+            document.attributes.add(filename);
+            return document;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        }
+    }
+
     @Nullable
     @Override
     public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
@@ -163,6 +229,13 @@ public class MediaStreamingProvider extends ContentProvider {
     @Nullable
     @RequiresApi(api = Build.VERSION_CODES.O)
     public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent) {
+        return getStreamingUri(currentAccount, document, parent, false);
+    }
+
+    // handoff=true menandai stream yang diserahkan ke aplikasi luar (Rout-DM): tanpa progress di chat.
+    @Nullable
+    @RequiresApi(api = Build.VERSION_CODES.O)
+    public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent, boolean handoff) {
         var uri = FileStreamLoadOperation.prepareUri(currentAccount, document, parent);
         if (uri == null) {
             return null;
@@ -189,6 +262,9 @@ public class MediaStreamingProvider extends ContentProvider {
         }
         if (!"tg".equals(uri.getScheme())) {
             return null;
+        }
+        if (handoff) {
+            builder.appendQueryParameter("handoff", "1");
         }
 
         return builder.build();
