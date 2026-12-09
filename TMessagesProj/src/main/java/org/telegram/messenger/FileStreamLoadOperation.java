@@ -42,6 +42,10 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
 
     public static final ConcurrentHashMap<Long, FileStreamLoadOperation> allStreams = new ConcurrentHashMap<>();
 
+    // Dokumen handoff (Rout-DM) yang sedang dijeda: pembacaan berikutnya harus gagal
+    // cepat, karena Rout-DM memang sedang tidak menunggu byte.
+    private static final ConcurrentHashMap<Long, Boolean> handoffPaused = new ConcurrentHashMap<>();
+
     private FileLoadOperation loadOperation;
 
     private Uri uri;
@@ -50,7 +54,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     private long requestedLength;
     private boolean opened;
     private long currentOffset;
-    private CountDownLatch countDownLatch;
+    private volatile CountDownLatch countDownLatch;
     private RandomAccessFile file;
     private TLRPC.Document document;
     private Object parentObject;
@@ -85,6 +89,36 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         return integer;
     }
 
+    // Rout-DM mengabari pause/lanjut. Selagi dijeda, pembacaan berikutnya diputus
+    // cepat supaya Rout-DM tak menunggu byte yang memang tidak akan dikirim.
+    public static void setHandoffPaused(long documentId, boolean paused) {
+        if (paused) {
+            handoffPaused.put(documentId, Boolean.TRUE);
+        } else {
+            handoffPaused.remove(documentId);
+        }
+    }
+
+    // Membangunkan pembacaan yang sedang menunggu byte. Tanpa ini, pembacaan
+    // menggantung di await() dan Rout-DM tidak pernah selesai berhenti.
+    public static void abortHandoffReads(long documentId) {
+        FileStreamLoadOperation stream = allStreams.get(documentId);
+        if (stream == null || !stream.handoff) {
+            return;
+        }
+        CountDownLatch latch = stream.countDownLatch;
+        stream.countDownLatch = null;
+        if (latch != null) {
+            latch.countDown();
+        }
+    }
+
+    private void throwIfHandoffPaused() throws IOException {
+        if (handoff && handoffPaused.containsKey(document.id)) {
+            throw new IOException("handoff paused");
+        }
+    }
+
     @Override
     public long open(DataSpec dataSpec) throws IOException {
         uri = dataSpec.uri;
@@ -106,8 +140,11 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         } else if (document.mime_type.startsWith("audio")) {
             document.attributes.add(new TLRPC.TL_documentAttributeAudio());
         }
-        allStreams.put(document.id, this);
         handoff = "1".equals(uri.getQueryParameter("handoff"));
+        if (handoff && handoffPaused.containsKey(document.id)) {
+            throw new IOException("handoff paused");
+        }
+        allStreams.put(document.id, this);
         currentOffset = dataSpec.position;
         requestedLength = dataSpec.length;
         loadOperation = startStreamLoad(currentOffset);
@@ -173,6 +210,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     readLength = (int) bytesRemaining;
                 }
                 while ((availableLength == 0 && opened) || file == null) {
+                    throwIfHandoffPaused();
                     availableLength = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, readLength)[0];
                     if (availableLength == 0) {
                         countDownLatch = new CountDownLatch(1);
@@ -187,6 +225,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                             countDownLatch.await();
                             countDownLatch = null;
                         }
+                        throwIfHandoffPaused();
                     }
 //                    FileLog.e("FileStreamLoadOperation " + document.id + " read availableLength=" + availableLength);
                     File currentFileFast = loadOperation.getCurrentFileFast();
@@ -234,6 +273,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
 //                    FileLog.e("FileStreamLoadOperation " + document.id + " read return, not opened");
                     return 0;
                 }
+                throwIfHandoffPaused();
                 bytesRead = file.read(buffer, offset, availableLength);
                 if (bytesRead > 0) {
                     currentOffset += bytesRead;

@@ -153,6 +153,10 @@ public class MediaStreamingProvider extends ContentProvider {
                     var fileLoader = FileLoader.getInstance(Utilities.parseInt(accountParam));
                     switch (method) {
                         case "pause": {
+                            // Kabari stream supaya pembacaan yang menunggu byte berhenti dulu,
+                            // baru operasi prefetch-nya dijeda.
+                            FileStreamLoadOperation.setHandoffPaused(document.id, true);
+                            FileStreamLoadOperation.abortHandoffReads(document.id);
                             var operation = fileLoader.getLoadOperation(document);
                             if (operation != null) {
                                 operation.pause();
@@ -160,6 +164,7 @@ public class MediaStreamingProvider extends ContentProvider {
                             break;
                         }
                         case "resume": {
+                            FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             var operation = fileLoader.getLoadOperation(document);
                             if (operation != null) {
                                 operation.start();
@@ -168,12 +173,15 @@ public class MediaStreamingProvider extends ContentProvider {
                         }
                         case "cancel": {
                             // Unduhan Rout-DM dibatalkan: hentikan prefetch lalu buang salinan cache di sini.
+                            FileStreamLoadOperation.setHandoffPaused(document.id, false);
+                            FileStreamLoadOperation.abortHandoffReads(document.id);
                             fileLoader.cancelLoadFile(document, true);
                             fileLoader.deleteHandoffCache(document);
                             break;
                         }
                         case "completed": {
                             // Unduhan Rout-DM selesai: tidak perlu prefetch lagi, buang salinan cache.
+                            FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             fileLoader.deleteHandoffCache(document);
                             break;
                         }
@@ -321,6 +329,12 @@ public class MediaStreamingProvider extends ContentProvider {
 
                 return bytesRead;
             } catch (IOException e) {
+                // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar
+                // berkas cache dan file descriptor tidak bocor, lalu lapor galat.
+                try {
+                    dataSource.close();
+                } catch (IOException ignored) {
+                }
                 FileLog.e(e);
                 throw new ErrnoException("onRead", OsConstants.EBADF);
             }
