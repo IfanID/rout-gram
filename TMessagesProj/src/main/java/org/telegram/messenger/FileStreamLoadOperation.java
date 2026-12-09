@@ -38,6 +38,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
+
 @OptIn(markerClass = UnstableApi.class)
 public class FileStreamLoadOperation implements DataSource, FileLoadOperationStream {
 
@@ -63,6 +65,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     File currentFile;
     // Stream ini melayani aplikasi luar (Rout-DM), jadi tidak boleh memunculkan progress di chat.
     private boolean handoff;
+    // Jumlah pemulihan operasi mati di sesi baca ini; dipakai membatasi percobaan ulang.
+    private int handoffRecoveryCount;
+    private static final int MAX_HANDOFF_RECOVERIES = 300;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -216,9 +221,31 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         throw new IOException("handoff: operasi unduhan tidak tersedia");
                     }
                     if (handoff && loadOperation.isFailedOrCanceled()) {
-                        // Unduhan sumber berhenti permanen (mis. file reference kedaluwarsa).
-                        // Gagalkan pembacaan supaya Rout-DM tahu, bukan menggantung di pread.
-                        throw new IOException("handoff: operasi unduhan gagal");
+                        // Operasi sumber bisa mati karena galat jaringan sesaat. Untuk handoff,
+                        // jangan langsung menggagalkan pembacaan: buang operasi mati lalu mulai
+                        // ulang dari posisi sekarang. Progress di temp file tetap dipakai.
+                        // Kalau gagal terus (bukan sesaat), baru lapor galat ke Rout-DM.
+                        if (handoffRecoveryCount >= MAX_HANDOFF_RECOVERIES) {
+                            HandoffDebugLog.log("operasi mati berulang, menyerah di offset=" + currentOffset);
+                            throw new IOException("handoff: operasi unduhan gagal");
+                        }
+                        handoffRecoveryCount++;
+                        HandoffDebugLog.log("operasi mati, mulai ulang offset=" + currentOffset + " percobaan=" + handoffRecoveryCount);
+                        if (this.loadOperation != null) {
+                            this.loadOperation.removeStreamListener(this);
+                        }
+                        FileLoader.getInstance(currentAccount).cancelLoadFile(document, false);
+                        countDownLatch = new CountDownLatch(1);
+                        loadOperation = startStreamLoad(currentOffset);
+                        if (loadOperation == null) {
+                            countDownLatch = null;
+                            throw new IOException("handoff: gagal memulai operasi unduhan");
+                        }
+                        if (countDownLatch != null) {
+                            countDownLatch.await(2, TimeUnit.SECONDS);
+                            countDownLatch = null;
+                        }
+                        continue;
                     }
                     availableLength = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, readLength)[0];
                     if (availableLength == 0) {
@@ -303,6 +330,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     bytesRemaining -= bytesRead;
                     bytesTransferred += bytesRead;
                     bytesTransferred(bytesRead);
+                    // Pembacaan lancar lagi: percobaan ulang boleh direset.
+                    handoffRecoveryCount = 0;
                 }
             } catch (InterruptedException e) {
                 FileLog.e(e);

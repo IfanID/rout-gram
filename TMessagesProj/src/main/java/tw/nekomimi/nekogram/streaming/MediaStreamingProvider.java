@@ -362,6 +362,7 @@ public class MediaStreamingProvider extends ContentProvider {
             dataSource.open(dataSpecBuilder.build());
             sourceOpened = true;
             nextReadOffset = offset;
+            HandoffDebugLog.log("buka sumber offset=" + offset);
         }
 
         private void closeSource() {
@@ -387,15 +388,16 @@ public class MediaStreamingProvider extends ContentProvider {
                 }
                 var bytesRead = dataSource.read(data, 0, size);
                 if (bytesRead == C.RESULT_END_OF_INPUT) {
-                    // Berkas sudah terbaca habis; tutup agar tidah menggantung.
+                    // Berkas sudah terbaca habis; tutup agar tidak menggantung.
                     closeSource();
                     return 0;
                 }
                 if (bytesRead <= 0) {
                     // Belum ada byte yang bisa dibaca: laporkan galat supaya Rout-DM
                     // mengulang koneksi, bukan menganggap berkasnya sudah habis.
+                    HandoffDebugLog.log("onRead kosong offset=" + offset + " minta=" + size + " hasil=" + bytesRead);
                     closeSource();
-                    throw new ErrnoException("onRead", OsConstants.EBADF);
+                    throw new ErrnoException("onRead", OsConstants.EAGAIN);
                 }
                 nextReadOffset = offset + bytesRead;
                 return bytesRead;
@@ -404,8 +406,25 @@ public class MediaStreamingProvider extends ContentProvider {
                 // berkas cache dan file descriptor tidak bocor, lalu lapor galat.
                 closeSource();
                 FileLog.e(e);
-                throw new ErrnoException("onRead", OsConstants.EBADF);
+                HandoffDebugLog.log("onRead IOException offset=" + offset + " pesan=" + e.getMessage());
+                // Kode errno dibedakan per penyebab supaya Rout-DM bisa membedakan
+                // "operasi mati", "pause", dan galat lain tanpa perlu logcat.
+                throw new ErrnoException("onRead", errnoFor(e));
             }
+        }
+
+        private static int errnoFor(IOException e) {
+            var message = e.getMessage();
+            if (message == null) {
+                return OsConstants.EIO;
+            }
+            if (message.contains("paused")) {
+                return OsConstants.EINTR;
+            }
+            if (message.contains("gagal") || message.contains("tidak tersedia")) {
+                return OsConstants.EIO;
+            }
+            return OsConstants.ECONNRESET;
         }
 
         @Override
