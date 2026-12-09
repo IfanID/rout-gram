@@ -30,6 +30,7 @@ import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
+import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
@@ -217,6 +218,10 @@ public class MediaStreamingProvider extends ContentProvider {
             // Berkas sudah ada di perangkat, jadi dibaca langsung tanpa MTProto.
             return ParcelFileDescriptor.open(new File(localPath), ParcelFileDescriptor.MODE_READ_ONLY);
         }
+        // Android bisa menyalakan ulang proses hanya untuk melayani permintaan content:// ini,
+        // tanpa pernah membuka UI. Karena itu ImageLoader (pemilik folder media FileLoader) bisa
+        // belum dibuat dan streaming gagal dengan NPE. Pastikan siap sebelum stream dibuka.
+        ImageLoader.getInstance();
         var callback = new StreamingProxyFileDescriptorCallback(uri);
         try {
             return storageManager.openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, callback, callbackHandler);
