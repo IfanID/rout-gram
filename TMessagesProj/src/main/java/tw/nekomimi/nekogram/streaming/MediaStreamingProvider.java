@@ -37,6 +37,7 @@ import org.telegram.tgnet.TLRPC;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.concurrent.TimeUnit;
 
 import tw.nekomimi.nekogram.NekoConfig;
 
@@ -146,9 +147,14 @@ public class MediaStreamingProvider extends ContentProvider {
     // FileLoader bisa memanggil native sebelum library-nya dimuat.
     private static void ensureAppInitialized() {
         try {
-            ApplicationLoader.countDownLatch.await();
+            // Jangan menunggu selamanya: kalau init gagal, lebih baik gagal cepat
+            // supaya Rout-DM menampilkan galat daripada menggantung di "menghubungkan".
+            if (!ApplicationLoader.countDownLatch.await(20, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Aplikasi belum siap untuk streaming");
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new IllegalStateException("Menunggu init aplikasi terputus", e);
         }
         ApplicationLoader.postInitApplication();
     }
@@ -180,6 +186,12 @@ public class MediaStreamingProvider extends ContentProvider {
                         case "resume": {
                             FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             var operation = fileLoader.getLoadOperation(document);
+                            if (operation != null && operation.isFailedOrCanceled()) {
+                                // Operasi lama sudah mati; buang agar Rout-DM yang menyambung
+                                // ulang membuat operasi baru, bukan menunggu operasi mati.
+                                fileLoader.cancelLoadFile(document, true);
+                                operation = null;
+                            }
                             if (operation != null) {
                                 operation.start();
                             }
@@ -324,12 +336,16 @@ public class MediaStreamingProvider extends ContentProvider {
             var tgUri = uri.buildUpon().scheme("tg").build();
             dataSource = new FileStreamLoadOperation();
             dataSpecBuilder = new DataSpec.Builder().setUri(tgUri);
+            // Ukuran sudah dikirim di parameter URI, jadi tidak perlu membuka stream
+            // (dan menunggu byte pertama MTProto) hanya untuk mengetahui panjang berkas.
+            // Tanpa ini openFileDescriptor di Rout-DM menggantung di status "menghubungkan".
+            long parsedSize;
             try {
-                size = dataSource.open(dataSpecBuilder.build());
-                dataSource.close();
-            } catch (IOException e) {
-                FileLog.e(e);
+                parsedSize = Long.parseLong(uri.getQueryParameter("size"));
+            } catch (Exception e) {
+                parsedSize = 0;
             }
+            size = parsedSize;
         }
 
         @Override

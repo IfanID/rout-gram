@@ -212,13 +212,27 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                 }
                 while ((availableLength == 0 && opened) || file == null) {
                     throwIfHandoffPaused();
+                    if (loadOperation == null) {
+                        throw new IOException("handoff: operasi unduhan tidak tersedia");
+                    }
+                    if (handoff && loadOperation.isFailedOrCanceled()) {
+                        // Unduhan sumber berhenti permanen (mis. file reference kedaluwarsa).
+                        // Gagalkan pembacaan supaya Rout-DM tahu, bukan menggantung di pread.
+                        throw new IOException("handoff: operasi unduhan gagal");
+                    }
                     availableLength = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, readLength)[0];
                     if (availableLength == 0) {
                         countDownLatch = new CountDownLatch(1);
                         FileLoadOperation loadOperation = startStreamLoad(currentOffset);
+                        if (loadOperation == null) {
+                            countDownLatch = null;
+                            throw new IOException("handoff: gagal memulai operasi unduhan");
+                        }
                         if (this.loadOperation != loadOperation) {
 //                            FileLog.e("FileStreamLoadOperation " + document.id + " read: changed operation!");
-                            this.loadOperation.removeStreamListener(this);
+                            if (this.loadOperation != null) {
+                                this.loadOperation.removeStreamListener(this);
+                            }
                             this.loadOperation = loadOperation;
                         }
 //                        FileLog.e("FileStreamLoadOperation " + document.id + " read sleeping.... Zzz");
@@ -266,8 +280,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                                     FileLoader.getInstance(currentAccount).cancelLoadFile(loadOperation.getFileName());
                                     FileLoadOperation newLoadOperation = startStreamLoad(currentOffset);
                                     if (this.loadOperation != newLoadOperation) {
-//                            FileLog.e("FileStreamLoadOperation " + document.id + " read: changed operation!");
-                                        this.loadOperation.removeStreamListener(this);
+                                        if (this.loadOperation != null) {
+                                            this.loadOperation.removeStreamListener(this);
+                                        }
                                         this.loadOperation = newLoadOperation;
                                     }
                                 }

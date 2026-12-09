@@ -2728,6 +2728,11 @@ public class FileLoadOperation {
         return state == stateFinished;
     }
 
+    // Operasi sudah berakhir tanpa hasil: dipakai streaming handoff agar tidak menunggu selamanya.
+    public boolean isFailedOrCanceled() {
+        return state == stateFailed || state == stateCanceled;
+    }
+
     // While its requests keep the link busy, consecutive chunks of a file arrive at the link's speed.
     // A pause between chunks restarts the measurement, as it would include idle time.
     private long speedStartTime, speedLastTime, speedBytes;
