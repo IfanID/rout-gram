@@ -22,6 +22,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.annotation.RequiresApi;
+import androidx.media3.common.C;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DataSpec;
@@ -331,6 +332,11 @@ public class MediaStreamingProvider extends ContentProvider {
         private long size;
         private final DataSource dataSource;
         private final DataSpec.Builder dataSpecBuilder;
+        // Pembacaan Rout-DM hampir selalu berurutan, jadi sumber dibiarkan terbuka dan
+        // hanya dibuka ulang saat posisinya melompat. Tanpa ini setiap 8 KB melakukan
+        // open/close yang menunggu antrean FileLoader, dan unduhan jadi sangat lambat.
+        private boolean sourceOpened;
+        private long nextReadOffset;
 
         public StreamingProxyFileDescriptorCallback(Uri uri) {
             var tgUri = uri.buildUpon().scheme("tg").build();
@@ -348,24 +354,55 @@ public class MediaStreamingProvider extends ContentProvider {
             size = parsedSize;
         }
 
+        private void openSourceAt(long offset) throws IOException {
+            // Panjang dibiarkan tak terbatas supaya satu pembukaan sumber bisa melayani
+            // banyak pembacaan berurutan.
+            dataSpecBuilder.setPosition(offset);
+            dataSpecBuilder.setLength(C.LENGTH_UNSET);
+            dataSource.open(dataSpecBuilder.build());
+            sourceOpened = true;
+            nextReadOffset = offset;
+        }
+
+        private void closeSource() {
+            if (!sourceOpened) {
+                return;
+            }
+            sourceOpened = false;
+            try {
+                dataSource.close();
+            } catch (IOException ignored) {
+            }
+        }
+
         @Override
         public int onRead(long offset, int size, byte[] data) throws ErrnoException {
             try {
-                dataSpecBuilder.setPosition(offset);
-                dataSpecBuilder.setLength(size);
-
-                dataSource.open(dataSpecBuilder.build());
+                if (!sourceOpened) {
+                    openSourceAt(offset);
+                } else if (offset != nextReadOffset) {
+                    // Rout-DM melanjutkan dari posisi lain: sumber lama tidak cocok lagi.
+                    closeSource();
+                    openSourceAt(offset);
+                }
                 var bytesRead = dataSource.read(data, 0, size);
-                dataSource.close();
-
+                if (bytesRead == C.RESULT_END_OF_INPUT) {
+                    // Berkas sudah terbaca habis; tutup agar tidah menggantung.
+                    closeSource();
+                    return 0;
+                }
+                if (bytesRead <= 0) {
+                    // Belum ada byte yang bisa dibaca: laporkan galat supaya Rout-DM
+                    // mengulang koneksi, bukan menganggap berkasnya sudah habis.
+                    closeSource();
+                    throw new ErrnoException("onRead", OsConstants.EBADF);
+                }
+                nextReadOffset = offset + bytesRead;
                 return bytesRead;
             } catch (IOException e) {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar
                 // berkas cache dan file descriptor tidak bocor, lalu lapor galat.
-                try {
-                    dataSource.close();
-                } catch (IOException ignored) {
-                }
+                closeSource();
                 FileLog.e(e);
                 throw new ErrnoException("onRead", OsConstants.EBADF);
             }
@@ -388,7 +425,7 @@ public class MediaStreamingProvider extends ContentProvider {
 
         @Override
         public void onRelease() {
-
+            closeSource();
         }
     }
 }
