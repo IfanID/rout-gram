@@ -51,18 +51,6 @@ jobs:
         with:
           packages: "build-tools;37.0.0 ndk;27.3.13750724 platforms;android-37.0 cmake;3.22.1"
 
-      # Menyimpan hasil configure + build CMake agar run berikutnya tidak
-      # mengulang native build dari nol (ccache tetap dipakai sebagai lapis kedua).
-      - name: Cache hasil CMake
-        uses: actions/cache@v6
-        with:
-          path: |
-            TMessagesProj/.cxx
-            TMessagesProj/build/intermediates/cxx
-          key: cxx-arm64-ndk27.3-${{ hashFiles('TMessagesProj/build.gradle', 'TMessagesProj/jni/CMakeLists.txt', 'gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: |
-            cxx-arm64-ndk27.3-
-
       - name: Runner info
         run: |
           echo "CPU: $(nproc)"
