@@ -34,6 +34,7 @@ import java.util.zip.GZIPInputStream;
 import java.util.zip.ZipException;
 
 import tw.nekomimi.nekogram.NekoConfig;
+import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
 
 public class FileLoadOperation {
 
@@ -2110,6 +2111,9 @@ public class FileLoadOperation {
                 }
             }
         } else {
+            if (streamListeners != null && !streamListeners.isEmpty()) {
+                HandoffDebugLog.log("request error text=" + error.text + " reqOffset=" + requestInfo.offset + " chunkSize=" + requestInfo.chunkSize + " downloadedBytes=" + downloadedBytes);
+            }
             if (error.text.contains("LIMIT_INVALID") && !requestInfo.forceSmallChunk) {
                 if (requestInfo.whenCancelled != null) {
                     requestInfo.whenCancelled.run();
@@ -2174,6 +2178,9 @@ public class FileLoadOperation {
     }
 
     protected void onFail(boolean thread, final int reason) {
+        if (streamListeners != null && !streamListeners.isEmpty()) {
+            HandoffDebugLog.log("onFail reason=" + reason + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " listeners=" + streamListeners.size() + " dc=" + datacenterId);
+        }
         cleanup();
         state = reason == 1 ? stateCanceled : stateFailed;
         if (delegate != null) {

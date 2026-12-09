@@ -405,8 +405,12 @@ public class MediaStreamingProvider extends ContentProvider {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar
                 // berkas cache dan file descriptor tidak bocor, lalu lapor galat.
                 closeSource();
-                FileLog.e(e);
-                HandoffDebugLog.log("onRead IOException offset=" + offset + " pesan=" + e.getMessage());
+                // Pause bersifat rutin dan bisa terpanggil sangat sering; jangan
+                // membanjiri log (internal maupun diagnostik) dengan pesan yang sama.
+                if (!"handoff paused".equals(e.getMessage())) {
+                    FileLog.e(e);
+                    HandoffDebugLog.log("onRead IOException offset=" + offset + " pesan=" + e.getMessage());
+                }
                 // Kode errno dibedakan per penyebab supaya Rout-DM bisa membedakan
                 // "operasi mati", "pause", dan galat lain tanpa perlu logcat.
                 throw new ErrnoException("onRead", errnoFor(e));
