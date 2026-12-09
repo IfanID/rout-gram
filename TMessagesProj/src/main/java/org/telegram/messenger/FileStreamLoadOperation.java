@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 @OptIn(markerClass = UnstableApi.class)
 public class FileStreamLoadOperation implements DataSource, FileLoadOperationStream {
@@ -222,7 +223,14 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         }
 //                        FileLog.e("FileStreamLoadOperation " + document.id + " read sleeping.... Zzz");
                         if (countDownLatch != null) {
-                            countDownLatch.await();
+                            if (handoff) {
+                                // Jaring pengaman: kalau sinyal pause Rout-DM tidak sampai,
+                                // jangan biarkan pread menunggu selamanya. Bangun tiap 2 detik
+                                // lalu periksa ulang tanda jeda.
+                                countDownLatch.await(2, TimeUnit.SECONDS);
+                            } else {
+                                countDownLatch.await();
+                            }
                             countDownLatch = null;
                         }
                         throwIfHandoffPaused();

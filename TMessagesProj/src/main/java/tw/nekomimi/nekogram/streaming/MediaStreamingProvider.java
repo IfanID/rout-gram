@@ -140,11 +140,25 @@ public class MediaStreamingProvider extends ContentProvider {
         return mime == null ? "video/mp4" : mime;
     }
 
+    // Android bisa menghidupkan proses hanya untuk melayani provider ini, dan provider
+    // bisa menerima panggilan sebelum ApplicationLoader.onCreate selesai. Tunggu latch
+    // itu lalu jalankan init penuh, sama seperti NotificationImageProvider; tanpa ini
+    // FileLoader bisa memanggil native sebelum library-nya dimuat.
+    private static void ensureAppInitialized() {
+        try {
+            ApplicationLoader.countDownLatch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        ApplicationLoader.postInitApplication();
+    }
+
     // Rout-DM mengabari keadaan unduhan supaya pengambilan byte di sini ikut berhenti/lanjut.
     @Nullable
     @Override
     public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
         if (arg != null) {
+            ensureAppInitialized();
             var uri = Uri.parse(arg);
             var accountParam = uri.getQueryParameter("account");
             if (accountParam != null) {
@@ -228,7 +242,8 @@ public class MediaStreamingProvider extends ContentProvider {
         }
         // Android bisa menyalakan ulang proses hanya untuk melayani permintaan content:// ini,
         // tanpa pernah membuka UI. Karena itu ImageLoader (pemilik folder media FileLoader) bisa
-        // belum dibuat dan streaming gagal dengan NPE. Pastikan siap sebelum stream dibuka.
+        // belum dibuat dan streaming gagal dengan NPE. Pastikan init penuh sebelum stream dibuka.
+        ensureAppInitialized();
         ImageLoader.getInstance();
         var callback = new StreamingProxyFileDescriptorCallback(uri);
         try {
