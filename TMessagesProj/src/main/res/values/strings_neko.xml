@@ -358,6 +358,8 @@
     <string name="DownloadManagerRoutDm">Rout-DM</string>
     <string name="DownloadManagerRoutDmFailed">Rout-DM could not start the download</string>
     <string name="DownloadVia">Download with</string>
+    <string name="RoutDmHandoffLogFolder">Folder log handoff</string>
+    <string name="RoutDmHandoffLogFolderUnset">Belum dipilih — sementara di Downloads. Ketuk untuk memilih folder Documents/Rout/.log</string>
 
     <!-- Accessibility -->
     <string name="AccessibilitySettings">Accessibility settings</string>
