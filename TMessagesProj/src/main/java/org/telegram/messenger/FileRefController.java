@@ -20,6 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 
 import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
+import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
 
 public class FileRefController extends BaseController {
 
@@ -687,6 +688,8 @@ public class FileRefController extends BaseController {
                 String[] params = string.split("_");
                 if (params.length >= 3) {
                     long channelId = Utilities.parseLong(params[1]);
+                    HandoffDebugLog.log("minta reference kunciInduk=" + parentKey + " kanal=" + channelId + " pesan=" + params[2]
+                            + " lokasi=" + locationKey);
                     if (channelId != 0) {
                         TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
                         req.channel = getMessagesController().getInputChannel(channelId);
@@ -1029,6 +1032,10 @@ public class FileRefController extends BaseController {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("debug_loading: " + fileLoadOperation.getCacheFileFinal().getName() + " " + oldRef + " " + newRef + " reference updated resume download");
             }
+            if (fileLoadOperation.hasStreamListeners()) {
+                // Bukti jalur handoff: reference baru diterima lalu unduhan dilanjutkan.
+                HandoffDebugLog.log("reference disegarkan berkas=" + fileLoadOperation.getFileName() + " dariCache=" + fromCache);
+            }
             fileLoadOperation.startDownloadRequest(-1);
         }
         return true;
@@ -1135,6 +1142,15 @@ public class FileRefController extends BaseController {
                 if (requester.args.length > 1 && requester.args[1] instanceof FileLoadOperation) {
                     FileLoadOperation operation = (FileLoadOperation) requester.args[1];
                     FileLog.e("debug_loading: " + operation.getCacheFileFinal().getName() + " can't update file reference: " + error.code + " " + error.text);
+                }
+            }
+            if (error != null && requester.args.length > 1 && requester.args[1] instanceof FileLoadOperation) {
+                FileLoadOperation operation = (FileLoadOperation) requester.args[1];
+                if (operation.hasStreamListeners()) {
+                    // Jawaban server atas permintaan reference gagal: kode + teks inilah
+                    // sebab sebenarnya, dan sebelumnya hanya masuk logcat.
+                    HandoffDebugLog.log("reference gagal berkas=" + operation.getFileName() + " kode=" + error.code + " teks=" + error.text
+                            + " lokasi=" + locationKey + " induk=" + parentKey);
                 }
             }
             if (requester.location instanceof TLRPC.TL_inputFileLocation || requester.location instanceof TLRPC.TL_inputPeerPhotoFileLocation || requester.location instanceof TLRPC.TL_inputDocumentFileLocation) {
@@ -1497,6 +1513,17 @@ public class FileRefController extends BaseController {
                     found = true;
                 }
             } else {
+                if (requester.args.length > 1 && requester.args[1] instanceof FileLoadOperation) {
+                    FileLoadOperation operation = (FileLoadOperation) requester.args[1];
+                    if (operation.hasStreamListeners()) {
+                        // Server menjawab tanpa galat tetapi tidak ada reference yang cocok
+                        // untuk lokasi ini; jenis + isi jawabannya menentukan langkah berikut.
+                        String bentuk = response == null ? "null" : response.getClass().getSimpleName();
+                        int jumlah = response instanceof TLRPC.messages_Messages ? ((TLRPC.messages_Messages) response).messages.size() : -1;
+                        HandoffDebugLog.log("reference tidak ada di jawaban berkas=" + operation.getFileName() + " bentuk=" + bentuk
+                                + " pesan=" + jumlah + " lokasi=" + locationKey + " induk=" + parentKey);
+                    }
+                }
                 sendErrorToObject(requester.args, 1);
             }
         }

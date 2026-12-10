@@ -801,6 +801,22 @@ public class FileLoadOperation {
         return fileName;
     }
 
+    // Keadaan unduhan untuk baris diagnostik jalur handoff: berapa byte yang sudah masuk,
+    // rentang apa yang sedang diminta dari server, dan berapa lama permintaan itu berjalan.
+    public String getHandoffStateSummary() {
+        return "unduhan=" + downloadedBytes + " dari=" + totalBytesCount + " state=" + state
+                + " permintaan=" + (requestInfos == null ? 0 : requestInfos.size())
+                + " tertunda=" + (delayedRequestInfos == null ? 0 : delayedRequestInfos.size())
+                + " maks=" + currentMaxDownloadRequests + " antre=" + getPositionInQueue()
+                + " minta=[" + (requestInfos == null ? "" : ringkasPermintaan()) + "]";
+    }
+
+    // Menandai operasi yang dipakai jalur handoff, supaya diagnostik reference hanya
+    // ramai untuk berkas yang diserahkan ke Rout-DM, bukan semua unduhan.
+    public boolean hasStreamListeners() {
+        return streamListeners != null && !streamListeners.isEmpty();
+    }
+
     public long getDocumentId() {
         return documentId;
     }
@@ -1345,15 +1361,30 @@ public class FileLoadOperation {
         return true;
     }
 
+    // Ringkasan permintaan yang sedang berjalan: offset+ukuran/lama. Dari sini terlihat
+    // apakah rentang byte yang ditunggu pembaca memang sedang diambil dari server.
+    private String ringkasPermintaan() {
+        StringBuilder builder = new StringBuilder();
+        long now = System.currentTimeMillis();
+        for (int a = 0; a < requestInfos.size(); a++) {
+            RequestInfo info = requestInfos.get(a);
+            if (builder.length() != 0) {
+                builder.append(',');
+            }
+            builder.append(info.offset).append('+').append(info.chunkSize).append('/').append(now - info.requestStartTime).append("ms");
+        }
+        return builder.length() == 0 ? "-" : builder.toString();
+    }
+
     public void updateProgress() {
         if (streamListeners != null && !streamListeners.isEmpty()) {
             // Denyut jalur handoff: membedakan "jaringan tidak mengirim byte" dari
-            // "byte sudah ada tapi tidak tersalurkan ke pembaca". Daftar permintaan baru
-            // dibuat di start(), sedangkan updateProgress() juga dipanggil sebelumnya.
-            HandoffDebugLog.logThrottled("denyut", 1000, "denyut unduhan=" + downloadedBytes + " dari=" + totalBytesCount
-                    + " state=" + state + " permintaan=" + (requestInfos == null ? 0 : requestInfos.size())
-                    + " tertunda=" + (delayedRequestInfos == null ? 0 : delayedRequestInfos.size())
-                    + " maks=" + currentMaxDownloadRequests + " antre=" + getPositionInQueue());
+            // "byte sudah ada tapi tidak tersalurkan ke pembaca". Kunci throttle per berkas
+            // supaya baris operasi lain tidak menutupi berkas yang benar-benar macet;
+            // daftar permintaan baru dibuat di start(), sedangkan updateProgress() juga
+            // dipanggil sebelumnya.
+            HandoffDebugLog.logThrottled("denyut " + fileName, 1000, "denyut berkas=" + fileName + ' ' + getHandoffStateSummary()
+                    + " bacaDari=" + streamPriorityStartOffset + "/" + streamStartOffset);
         }
         if (delegate != null && downloadedBytes != totalBytesCount && totalBytesCount > 0) {
             delegate.didChangedLoadProgress(FileLoadOperation.this, downloadedBytes, totalBytesCount);
@@ -2199,7 +2230,7 @@ public class FileLoadOperation {
             for (int a = 0; a < Math.min(4, frames.length); a++) {
                 trace.append(frames[a].getMethodName()).append('@').append(frames[a].getLineNumber()).append(' ');
             }
-            HandoffDebugLog.log("onFail reason=" + reason + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " listeners=" + streamListeners.size() + " dc=" + datacenterId + " jejak=" + trace);
+            HandoffDebugLog.log("onFail berkas=" + fileName + " reason=" + reason + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " listeners=" + streamListeners.size() + " dc=" + datacenterId + " minta=[" + (requestInfos == null ? "" : ringkasPermintaan()) + "] jejak=" + trace);
         }
         cleanup();
         state = reason == 1 ? stateCanceled : stateFailed;
@@ -2345,9 +2376,12 @@ public class FileLoadOperation {
             }
             if (streamListeners != null && !streamListeners.isEmpty()) {
                 // Kalau unduhan handoff tidak jalan, alasan penahanan inilah yang perlu dilihat.
-                HandoffDebugLog.logThrottled("ditahan", 1000, "permintaan ditahan paused=" + paused + " state=" + state
+                // Slot permintaan penuh adalah hal biasa, jadi medan pembeda ikut dicatat.
+                HandoffDebugLog.logThrottled("ditahan " + fileName, 1000, "permintaan ditahan berkas=" + fileName + " paused=" + paused + " state=" + state
                         + " reuploadCdn=" + reuploadingCdn + " mintaReference=" + requestingReference
-                        + " permintaan=" + (requestInfos.size() + delayedRequestInfos.size()) + " maks=" + currentMaxDownloadRequests);
+                        + " permintaan=" + (requestInfos.size() + delayedRequestInfos.size()) + " maks=" + currentMaxDownloadRequests
+                        + " prioritasStream=" + streamPriorityStartOffset + " bagianTunggu=" + nextPartWasPreloaded
+                        + " preload=" + isPreloadVideoOperation + " minta=[" + ringkasPermintaan() + "]");
             }
             return;
         }
