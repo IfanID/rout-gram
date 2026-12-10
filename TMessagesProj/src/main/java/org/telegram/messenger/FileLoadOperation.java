@@ -1348,9 +1348,11 @@ public class FileLoadOperation {
     public void updateProgress() {
         if (streamListeners != null && !streamListeners.isEmpty()) {
             // Denyut jalur handoff: membedakan "jaringan tidak mengirim byte" dari
-            // "byte sudah ada tapi tidak tersalurkan ke pembaca".
+            // "byte sudah ada tapi tidak tersalurkan ke pembaca". Daftar permintaan baru
+            // dibuat di start(), sedangkan updateProgress() juga dipanggil sebelumnya.
             HandoffDebugLog.logThrottled("denyut", 1000, "denyut unduhan=" + downloadedBytes + " dari=" + totalBytesCount
-                    + " state=" + state + " permintaan=" + requestInfos.size() + " tertunda=" + delayedRequestInfos.size()
+                    + " state=" + state + " permintaan=" + (requestInfos == null ? 0 : requestInfos.size())
+                    + " tertunda=" + (delayedRequestInfos == null ? 0 : delayedRequestInfos.size())
                     + " maks=" + currentMaxDownloadRequests + " antre=" + getPositionInQueue());
         }
         if (delegate != null && downloadedBytes != totalBytesCount && totalBytesCount > 0) {
