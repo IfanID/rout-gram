@@ -607,6 +607,20 @@ public class FileLoader extends BaseController {
                 if (file.exists() && !file.delete()) {
                     file.deleteOnExit();
                 }
+                // Bagan unduhan hidup di .temp/_64.pt/_64.preload, bukan di berkas akhir;
+                // tanpa ini sisanya menumpuk beberapa GB tiap handoff yang dibatalkan.
+                final String idSuffix = "_" + document.id;
+                File[] leftovers = cacheDir.listFiles((dir, name) ->
+                        name.endsWith(idSuffix + ".temp") ||
+                        name.endsWith(idSuffix + "_64.pt") ||
+                        name.endsWith(idSuffix + "_64.preload"));
+                if (leftovers != null) {
+                    for (File leftover : leftovers) {
+                        if (!leftover.delete()) {
+                            leftover.deleteOnExit();
+                        }
+                    }
+                }
             } catch (Exception e) {
                 FileLog.e(e);
             }

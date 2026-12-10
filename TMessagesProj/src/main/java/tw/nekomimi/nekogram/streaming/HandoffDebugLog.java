@@ -21,6 +21,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 /**
  * Log diagnostik sementara untuk jalur streaming handoff (Rout Gram -> Rout-DM).
@@ -50,6 +53,9 @@ public final class HandoffDebugLog {
     private static boolean streamToDocuments;
     // Permintaan izin hanya sekali per proses supaya tidak muncul di tiap handoff.
     private static boolean accessAsked;
+    // Log ini sering disejajarkan dengan log Rout-DM; jam lokal HP dipakai supaya
+    // dua berkas itu bisa dibandingkan langsung. Pemakaian hanya di dalam LOCK.
+    private static final SimpleDateFormat TIME_FORMAT = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
 
     private HandoffDebugLog() {
     }
@@ -64,7 +70,7 @@ public final class HandoffDebugLog {
                 if (streamToDocuments != hasDocumentsAccess() && !reopen(false)) {
                     return;
                 }
-                byte[] bytes = (message + '\n').getBytes(StandardCharsets.UTF_8);
+                byte[] bytes = (TIME_FORMAT.format(new Date()) + " " + message + '\n').getBytes(StandardCharsets.UTF_8);
                 if (written + bytes.length > MAX_BYTES && !reopen(true)) {
                     return;
                 }
