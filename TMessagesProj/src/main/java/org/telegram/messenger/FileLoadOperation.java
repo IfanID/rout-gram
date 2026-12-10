@@ -2101,6 +2101,10 @@ public class FileLoadOperation {
                 }
             } catch (Exception e) {
                 FileLog.e(e, !AndroidUtilities.isFilNotFoundException(e) && !AndroidUtilities.isENOSPC(e));
+                if (streamListeners != null && !streamListeners.isEmpty()) {
+                    // Tanpa ini, kegagalan jalur exception hanya tampak sebagai onFail reason=0.
+                    HandoffDebugLog.log("exception proses unduhan: " + e);
+                }
                 if (AndroidUtilities.isENOSPC(e)) {
                     onFail(false, -1);
                 } else if (AndroidUtilities.isEROFS(e)) {

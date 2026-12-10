@@ -65,9 +65,12 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     File currentFile;
     // Stream ini melayani aplikasi luar (Rout-DM), jadi tidak boleh memunculkan progress di chat.
     private boolean handoff;
-    // Jumlah pemulihan operasi mati di sesi baca ini; dipakai membatasi percobaan ulang.
+    // Jumlah pemulihan operasi mati di sesi baca ini. Sengaja kecil: percobaan ulang
+    // yang panjang membuat satu panggilan baca menggantung lama, dan selama itu
+    // perintah pause/hapus dari Rout-DM ikut tersendat. Rout-DM sendiri tetap
+    // mengulang koneksi, jadi bukan tugas stream ini menunggu lama.
     private int handoffRecoveryCount;
-    private static final int MAX_HANDOFF_RECOVERIES = 300;
+    private static final int MAX_HANDOFF_RECOVERIES = 5;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -147,6 +150,12 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
             document.attributes.add(new TLRPC.TL_documentAttributeAudio());
         }
         handoff = "1".equals(uri.getQueryParameter("handoff"));
+        if (handoff && parentObject == null) {
+            // Pemetaan rid hanya ada di memori. Setelah proses Rout Gram mati, pemetaan
+            // itu hilang sehingga file_reference yang kedaluwarsa tidak bisa disegarkan;
+            // catat supaya penyebab gagal di offset tertentu tidak salah diduga.
+            HandoffDebugLog.log("induk pesan tidak ditemukan, offset=" + dataSpec.position + " id=" + document.id);
+        }
         if (handoff && handoffPaused.containsKey(document.id)) {
             throw new IOException("handoff paused");
         }
@@ -242,7 +251,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                             throw new IOException("handoff: gagal memulai operasi unduhan");
                         }
                         if (countDownLatch != null) {
-                            countDownLatch.await(2, TimeUnit.SECONDS);
+                            // Tunggu singkat supaya operasi yang baru dibuat sempat memberi
+                            // byte pertama; kalau tidak, jangan tahan baca terlalu lama.
+                            countDownLatch.await(1, TimeUnit.SECONDS);
                             countDownLatch = null;
                         }
                         continue;
