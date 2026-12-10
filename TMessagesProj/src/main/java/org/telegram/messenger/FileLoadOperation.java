@@ -2183,7 +2183,14 @@ public class FileLoadOperation {
 
     protected void onFail(boolean thread, final int reason) {
         if (streamListeners != null && !streamListeners.isEmpty()) {
-            HandoffDebugLog.log("onFail reason=" + reason + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " listeners=" + streamListeners.size() + " dc=" + datacenterId);
+            // Jalur gagal reason=0 tidak selalu meninggalkan pesan galat, jadi sertakan
+            // beberapa frame teratas: dari situ jalur yang menyerah bisa dipastikan.
+            StringBuilder trace = new StringBuilder();
+            StackTraceElement[] frames = new Throwable().getStackTrace();
+            for (int a = 0; a < Math.min(4, frames.length); a++) {
+                trace.append(frames[a].getMethodName()).append('@').append(frames[a].getLineNumber()).append(' ');
+            }
+            HandoffDebugLog.log("onFail reason=" + reason + " downloadedBytes=" + downloadedBytes + " total=" + totalBytesCount + " listeners=" + streamListeners.size() + " dc=" + datacenterId + " jejak=" + trace);
         }
         cleanup();
         state = reason == 1 ? stateCanceled : stateFailed;
