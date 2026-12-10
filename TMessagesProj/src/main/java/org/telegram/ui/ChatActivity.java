@@ -362,6 +362,7 @@ import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.MessageHelper;
 import tw.nekomimi.nekogram.helpers.QrHelper;
 import tw.nekomimi.nekogram.helpers.EmojiHelper;
+import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
 import tw.nekomimi.nekogram.streaming.MediaStreamingProvider;
 import tw.nekomimi.nekogram.streaming.RoutDmBridge;
 import tw.nekomimi.nekogram.tlv.TlViewer;
@@ -872,6 +873,8 @@ public class ChatActivity extends BaseFragment implements
     private boolean pausedOnLastMessage;
     private boolean wasPaused;
     boolean firstOpen = true;
+    // Unduhan yang tertahan menunggu layar izin log handoff.
+    private ArrayList<MessageObject> pendingRoutDmObjects;
     private int replyImageSize;
     private int replyImageCacheType;
     private TLRPC.PhotoSize replyImageLocation;
@@ -22079,6 +22082,10 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (requestCode == HandoffDebugLog.REQUEST_ACCESS) {
+            continuePendingRoutDm();
+            return;
+        }
         if (resultCode == Activity.RESULT_OK) {
             if (requestCode == 0 || requestCode == 2) {
                 createChatAttachView();
@@ -31802,6 +31809,7 @@ public class ChatActivity extends BaseFragment implements
     public void onResume() {
         super.onResume();
         checkShowBlur(false);
+        continuePendingRoutDm();
         activityResumeTime = System.currentTimeMillis();
         if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
             // the chat was kept open (back stack, app in background): the bot's description is not pushed by the server
@@ -36875,6 +36883,16 @@ public class ChatActivity extends BaseFragment implements
             notSent.addAll(objects);
             return notSent;
         }
+        // Log handoff memerlukan izin "Akses semua berkas"; izin diminta sekali di sini
+        // supaya user tidak perlu menyusuri menu Experiment. Unduhan dilanjutkan otomatis
+        // saat app kembali aktif (lihat continuePendingRoutDm).
+        if (HandoffDebugLog.shouldAskForAccess()) {
+            HandoffDebugLog.markAccessAsked();
+            if (HandoffDebugLog.requestAccess(getParentActivity())) {
+                pendingRoutDmObjects = new ArrayList<>(objects);
+                return new ArrayList<>();
+            }
+        }
         for (MessageObject object : objects) {
             TLRPC.Document document = object.getDocument();
             Uri uri = document == null ? null : MediaStreamingProvider.getStreamingUri(currentAccount, document, object, true);
@@ -36884,6 +36902,25 @@ public class ChatActivity extends BaseFragment implements
             }
         }
         return notSent;
+    }
+
+    // Melanjutkan handoff yang tertahan menunggu layar izin log handoff. Dipanggil saat
+    // hasil activity masuk atau saat ChatActivity kembali aktif, jadi tidak pernah dobel.
+    private void continuePendingRoutDm() {
+        ArrayList<MessageObject> pending = pendingRoutDmObjects;
+        if (pending == null) {
+            return;
+        }
+        pendingRoutDmObjects = null;
+        ArrayList<MessageObject> notSent = sendObjectsToRoutDm(pending);
+        if (notSent.isEmpty()) {
+            return;
+        }
+        if (notSent.size() == pending.size()) {
+            showRoutDmUnavailable();
+        } else {
+            saveObjectsToDownloadsOrMusic(notSent);
+        }
     }
 
     private void showRoutDmUnavailable() {

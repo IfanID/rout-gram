@@ -1,14 +1,10 @@
 package tw.nekomimi.nekogram.settings;
 
-import android.content.Intent;
-import android.net.Uri;
 import android.os.CountDownTimer;
-import android.provider.Settings;
 import android.view.View;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
-import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildConfig;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.LocaleController;
@@ -34,15 +30,11 @@ import tw.nekomimi.nekogram.NekoConfig;
 import tw.nekomimi.nekogram.helpers.AnalyticsHelper;
 import tw.nekomimi.nekogram.helpers.SettingsHelper;
 import tw.nekomimi.nekogram.helpers.remote.UpdateHelper;
-import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
 
 public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
 
-    private static final int REQUEST_HANDOFF_LOG_ACCESS = 51;
-
     private final int downloadSpeedBoostRow = rowId++;
     private final int downloadManagerRow = rowId++;
-    private final int handoffLogFolderRow = rowId++;
     private final int localCustomEmojiRow = rowId++;
     private final int autoInlineBotRow = rowId++;
     private final int forceFontWeightFallbackRow = rowId++;
@@ -77,9 +69,6 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
                     LocaleController.getString(R.string.DownloadManagerRoutDm);
             default -> LocaleController.getString(R.string.DownloadManagerAsk);
         }).slug("downloadManager"));
-        String handoffTarget = HandoffDebugLog.describeTarget();
-        items.add(TextDetailSettingsCellFactory.of(handoffLogFolderRow, LocaleController.getString(R.string.RoutDmHandoffLogFolder),
-                handoffTarget != null ? handoffTarget : LocaleController.getString(R.string.RoutDmHandoffLogPermission)).slug("handoffLogFolder"));
         items.add(UItem.asCheck(localCustomEmojiRow, LocaleController.getString(R.string.LocalCustomEmoji)).slug("localCustomEmoji").setChecked(NekoConfig.localCustomEmoji));
         items.add(UItem.asCheck(autoInlineBotRow, LocaleController.getString(R.string.AutoInlineBot), LocaleController.getString(R.string.AutoInlineBotDesc)).slug("autoInlineBot").setChecked(NekoConfig.autoInlineBot));
         items.add(UItem.asCheck(forceFontWeightFallbackRow, LocaleController.getString(R.string.ForceFontWeightFallback)).slug("forceFontWeightFallback").setChecked(NekoConfig.forceFontWeightFallback));
@@ -219,8 +208,6 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
                 NekoConfig.setDownloadManagerChoice(types.get(i));
                 listView.adapter.notifyItemChanged(position, PARTIAL);
             });
-        } else if (id == handoffLogFolderRow) {
-            openHandoffLogAccess();
         } else if (id == sendBugReportRow) {
             if (AnalyticsHelper.analyticsDisabled) {
                 return;
@@ -291,36 +278,6 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
     @Override
     protected String getActionBarTitle() {
         return LocaleController.getString(R.string.NotificationsOther);
-    }
-
-    // Log handoff ditulis langsung ke Documents/Rout/.log/RoutGram, jadi baris ini
-    // membuka layar izin "Akses semua berkas" (satu kali; setelah itu tanpa pemilih folder).
-    private void openHandoffLogAccess() {
-        if (getParentActivity() == null) {
-            return;
-        }
-        Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-        intent.setData(Uri.parse("package:" + ApplicationLoader.applicationContext.getPackageName()));
-        try {
-            startActivityForResult(intent, REQUEST_HANDOFF_LOG_ACCESS);
-        } catch (Exception e) {
-            FileLog.e(e);
-            try {
-                // Sebagian ROM tidak punya layar per-app; jatuh ke daftar umum.
-                startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQUEST_HANDOFF_LOG_ACCESS);
-            } catch (Exception e2) {
-                FileLog.e(e2);
-            }
-        }
-    }
-
-    @Override
-    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
-        if (requestCode != REQUEST_HANDOFF_LOG_ACCESS) {
-            super.onActivityResultFragment(requestCode, resultCode, data);
-            return;
-        }
-        notifyItemChanged(handoffLogFolderRow);
     }
 
     @Override

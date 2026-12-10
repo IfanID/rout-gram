@@ -358,8 +358,6 @@
     <string name="DownloadManagerRoutDm">Rout-DM</string>
     <string name="DownloadManagerRoutDmFailed">Rout-DM could not start the download</string>
     <string name="DownloadVia">Download with</string>
-    <string name="RoutDmHandoffLogFolder">Folder log handoff</string>
-    <string name="RoutDmHandoffLogPermission">Butuh izin "Akses semua berkas" — ketuk untuk memberi izin</string>
 
     <!-- Accessibility -->
     <string name="AccessibilitySettings">Accessibility settings</string>

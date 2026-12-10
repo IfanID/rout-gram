@@ -1,15 +1,18 @@
 package tw.nekomimi.nekogram.streaming;
 
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.ParcelFileDescriptor;
 import android.provider.MediaStore;
+import android.provider.Settings;
 
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.FileLog;
@@ -24,8 +27,9 @@ import java.nio.charset.StandardCharsets;
  *
  * Berkas utama ada di `Documents/Rout/.log/RoutGram/routgram-handoff.log` dan ditulis
  * lewat {@link File} mentah, sama seperti Rout-DM; jalur itu legal hanya setelah user
- * memberi izin "Akses semua berkas" (MANAGE_EXTERNAL_STORAGE). Selama izin belum ada,
- * log sementara masuk ke Downloads lewat MediaStore supaya diagnostik tidak hilang.
+ * memberi izin "Akses semua berkas" (MANAGE_EXTERNAL_STORAGE), yang diminta lewat
+ * {@link #requestAccess} saat handoff. Selama izin belum ada, log sementara masuk ke
+ * Downloads lewat MediaStore supaya diagnostik tidak hilang.
  *
  * Berkasnya dipakai berulang dan dipotong saat melewati {@link #MAX_BYTES}, jadi tidak
  * pernah menumpuk berkas baru. Hapus kelas ini setelah masalahnya selesai.
@@ -33,13 +37,19 @@ import java.nio.charset.StandardCharsets;
 public final class HandoffDebugLog {
     private static final String DIR_PATH = "Rout/.log/RoutGram";
     private static final String FILE_NAME = "routgram-handoff.log";
-    private static final String PATH_LABEL = Environment.DIRECTORY_DOCUMENTS + "/" + DIR_PATH + "/" + FILE_NAME;
 
     private static final long MAX_BYTES = 512 * 1024;
+
+    /** Kode permintaan layar izin "Akses semua berkas"; pemanggil harus menanganinya. */
+    public static final int REQUEST_ACCESS = 30000;
 
     private static final Object LOCK = new Object();
     private static OutputStream stream;
     private static long written;
+    // Jenis tujuan stream yang sedang terbuka, untuk mendeteksi izin yang baru berubah.
+    private static boolean streamToDocuments;
+    // Permintaan izin hanya sekali per proses supaya tidak muncul di tiap handoff.
+    private static boolean accessAsked;
 
     private HandoffDebugLog() {
     }
@@ -48,6 +58,10 @@ public final class HandoffDebugLog {
         synchronized (LOCK) {
             try {
                 if (stream == null && !reopen(false)) {
+                    return;
+                }
+                // Izin bisa dianugerahkan atau dicabut saat app berjalan: pindah tujuan log.
+                if (streamToDocuments != hasDocumentsAccess() && !reopen(false)) {
                     return;
                 }
                 byte[] bytes = (message + '\n').getBytes(StandardCharsets.UTF_8);
@@ -69,9 +83,46 @@ public final class HandoffDebugLog {
         return Environment.isExternalStorageManager();
     }
 
-    /** Path log yang benar-benar dipakai, dalam bentuk yang bisa dibaca manusia. */
-    public static String describeTarget() {
-        return hasDocumentsAccess() ? PATH_LABEL : null;
+    /** true bila izin belum diberikan dan belum pernah diminta pada proses ini. */
+    public static boolean shouldAskForAccess() {
+        return !accessAsked && !hasDocumentsAccess();
+    }
+
+    public static void markAccessAsked() {
+        accessAsked = true;
+    }
+
+    /**
+     * Membuka layar izin "Akses semua berkas" milik aplikasi ini. Selama izin belum
+     * diberikan, log tetap jatuh ke Downloads dan izinnya bisa dicabut kapan saja.
+     *
+     * @return true bila layar berhasil dibuka, sehingga pemanggil bisa menunggu hasilnya.
+     */
+    public static boolean requestAccess(Activity activity) {
+        var context = ApplicationLoader.applicationContext;
+        if (activity == null || context == null) {
+            return false;
+        }
+        try {
+            activity.startActivityForResult(accessIntent(context), REQUEST_ACCESS);
+            return true;
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        try {
+            // Sebagian ROM tidak punya layar per-app; jatuh ke daftar umum.
+            activity.startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQUEST_ACCESS);
+            return true;
+        } catch (Exception e) {
+            FileLog.e(e);
+            return false;
+        }
+    }
+
+    private static Intent accessIntent(Context context) {
+        var intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+        intent.setData(Uri.parse("package:" + context.getPackageName()));
+        return intent;
     }
 
     private static boolean reopen(boolean truncate) {
@@ -114,6 +165,7 @@ public final class HandoffDebugLog {
             // Ukuran tak terbaca diperlakukan seperti berkas penuh, supaya tidak membengkak.
             boolean recycle = size < 0 || size >= MAX_BYTES;
             stream = new FileOutputStream(target, !recycle);
+            streamToDocuments = true;
             written = recycle ? 0 : size;
             return true;
         } catch (Exception e) {
@@ -133,6 +185,7 @@ public final class HandoffDebugLog {
             long size = truncate ? -1 : sizeOf(resolver, target);
             boolean recycle = size < 0 || size >= MAX_BYTES;
             stream = resolver.openOutputStream(target, recycle ? "w" : "wa");
+            streamToDocuments = false;
             written = recycle ? 0 : size;
             return stream != null;
         } catch (Exception e) {
