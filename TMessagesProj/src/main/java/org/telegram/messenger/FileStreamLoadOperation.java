@@ -133,7 +133,16 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         uri = dataSpec.uri;
         transferInitializing(dataSpec);
         currentAccount = Utilities.parseInt(uri.getQueryParameter("account"));
-        parentObject = FileLoader.getInstance(currentAccount).getParentObject(Utilities.parseInt(uri.getQueryParameter("rid")));
+        handoff = "1".equals(uri.getQueryParameter("handoff"));
+        String handoffParent = handoff ? uri.getQueryParameter("parent") : null;
+        if (handoffParent != null) {
+            // Induk dibawa sebagai data di URI, jadi tetap ada walau proses Rout Gram
+            // sudah mati dan pemetaan rid-nya ikut hilang; FileRefController mengenali
+            // format "sent_..." dan bisa meminta ulang pesannya untuk reference baru.
+            parentObject = handoffParent;
+        } else {
+            parentObject = FileLoader.getInstance(currentAccount).getParentObject(Utilities.parseInt(uri.getQueryParameter("rid")));
+        }
         document = new TLRPC.TL_document();
         document.access_hash = Utilities.parseLong(uri.getQueryParameter("hash"));
         document.id = Utilities.parseLong(uri.getQueryParameter("id"));
@@ -149,11 +158,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         } else if (document.mime_type.startsWith("audio")) {
             document.attributes.add(new TLRPC.TL_documentAttributeAudio());
         }
-        handoff = "1".equals(uri.getQueryParameter("handoff"));
         if (handoff && parentObject == null) {
-            // Pemetaan rid hanya ada di memori. Setelah proses Rout Gram mati, pemetaan
-            // itu hilang sehingga file_reference yang kedaluwarsa tidak bisa disegarkan;
-            // catat supaya penyebab gagal di offset tertentu tidak salah diduga.
+            // URI lama (tanpa parameter parent) masih bisa datang dari Rout-DM: tanpa
+            // induk, file_reference yang kedaluwarsa tidak bisa disegarkan. Catat saja.
             HandoffDebugLog.log("induk pesan tidak ditemukan, offset=" + dataSpec.position + " id=" + document.id);
         }
         if (handoff && handoffPaused.containsKey(document.id)) {

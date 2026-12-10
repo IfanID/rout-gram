@@ -32,6 +32,7 @@ import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.messenger.ImageLoader;
+import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
@@ -306,9 +307,28 @@ public class MediaStreamingProvider extends ContentProvider {
         }
         if (handoff) {
             builder.appendQueryParameter("handoff", "1");
+            String handoffParent = handoffParentOf(parent);
+            if (handoffParent != null) {
+                // Identitas pesan ikut di URI: pemetaan rid hanya hidup di memori, jadi
+                // setelah proses Rout Gram mati induknya hilang dan file_reference yang
+                // kedaluwarsa tidak bisa disegarkan. Rout-DM menyimpan URI ini lama.
+                builder.appendQueryParameter("parent", handoffParent);
+            }
         }
 
         return builder.build();
+    }
+
+    // Format "sent_<channel>_<messageId>" sudah dipahami FileRefController: ia meminta
+    // ulang pesan itu lalu mengambil file_reference baru untuk lokasi berkas yang sama.
+    // Sengaja tidak memakai bentuk 5 medan milik FileLoader supaya metadata pesan tidak
+    // tercatat untuk berkas cache handoff di basis data jalur unduhan.
+    private static String handoffParentOf(Object parent) {
+        if (!(parent instanceof MessageObject)) {
+            return null;
+        }
+        MessageObject message = (MessageObject) parent;
+        return "sent_" + message.getChannelId() + "_" + message.getRealId();
     }
 
     public static boolean openForStreaming(Activity activity, int currentAccount, TLRPC.Document document, Object parent) {
