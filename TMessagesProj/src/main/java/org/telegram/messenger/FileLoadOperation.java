@@ -1346,6 +1346,13 @@ public class FileLoadOperation {
     }
 
     public void updateProgress() {
+        if (streamListeners != null && !streamListeners.isEmpty()) {
+            // Denyut jalur handoff: membedakan "jaringan tidak mengirim byte" dari
+            // "byte sudah ada tapi tidak tersalurkan ke pembaca".
+            HandoffDebugLog.logThrottled("denyut", 1000, "denyut unduhan=" + downloadedBytes + " dari=" + totalBytesCount
+                    + " state=" + state + " permintaan=" + requestInfos.size() + " tertunda=" + delayedRequestInfos.size()
+                    + " maks=" + currentMaxDownloadRequests + " antre=" + getPositionInQueue());
+        }
         if (delegate != null && downloadedBytes != totalBytesCount && totalBytesCount > 0) {
             delegate.didChangedLoadProgress(FileLoadOperation.this, downloadedBytes, totalBytesCount);
         }
@@ -2333,6 +2340,12 @@ public class FileLoadOperation {
                 (isPreloadVideoOperation && (requestedBytesCount > preloadMaxBytes || moovFound != 0 && requestInfos.size() > 0))) {
             if (BuildVars.LOGS_ENABLED && FULL_LOGS) {
                 FileLog.d(fileName + " can't start request wrong state: paused=" + paused + " reuploadingCdn=" + reuploadingCdn + " state=" + state + " requestingReference=" + requestingReference);
+            }
+            if (streamListeners != null && !streamListeners.isEmpty()) {
+                // Kalau unduhan handoff tidak jalan, alasan penahanan inilah yang perlu dilihat.
+                HandoffDebugLog.logThrottled("ditahan", 1000, "permintaan ditahan paused=" + paused + " state=" + state
+                        + " reuploadCdn=" + reuploadingCdn + " mintaReference=" + requestingReference
+                        + " permintaan=" + (requestInfos.size() + delayedRequestInfos.size()) + " maks=" + currentMaxDownloadRequests);
             }
             return;
         }

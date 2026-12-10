@@ -267,6 +267,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     }
                     availableLength = (int) loadOperation.getDownloadedLengthFromOffset(currentOffset, readLength)[0];
                     if (availableLength == 0) {
+                        if (handoff) {
+                            HandoffDebugLog.logThrottled("menunggu", 1000, "menunggu data offset=" + currentOffset);
+                        }
                         countDownLatch = new CountDownLatch(1);
                         FileLoadOperation loadOperation = startStreamLoad(currentOffset);
                         if (loadOperation == null) {

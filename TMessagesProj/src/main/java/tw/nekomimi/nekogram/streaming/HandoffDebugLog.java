@@ -23,6 +23,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.Locale;
 
 /**
@@ -53,6 +54,8 @@ public final class HandoffDebugLog {
     private static boolean streamToDocuments;
     // Permintaan izin hanya sekali per proses supaya tidak muncul di tiap handoff.
     private static boolean accessAsked;
+    // Waktu tulis terakhir per kunci, supaya pesan diagnostik berulang tidak membanjiri log.
+    private static final HashMap<String, Long> throttleTimes = new HashMap<>();
     // Log ini sering disejajarkan dengan log Rout-DM; jam lokal HP dipakai supaya
     // dua berkas itu bisa dibandingkan langsung. Pemakaian hanya di dalam LOCK.
     private static final SimpleDateFormat TIME_FORMAT = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
@@ -82,6 +85,19 @@ public final class HandoffDebugLog {
                 close();
             }
         }
+    }
+
+    /** Menulis pesan berulang paling sering sekali per {@code minIntervalMs} milidetik. */
+    public static void logThrottled(String key, long minIntervalMs, String message) {
+        long now = System.currentTimeMillis();
+        synchronized (LOCK) {
+            Long last = throttleTimes.get(key);
+            if (last != null && now - last < minIntervalMs) {
+                return;
+            }
+            throttleTimes.put(key, now);
+        }
+        log(message);
     }
 
     /** true bila izin "Akses semua berkas" sudah diberikan, jadi log masuk ke Documents. */
