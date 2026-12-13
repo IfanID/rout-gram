@@ -817,6 +817,14 @@ public class FileLoadOperation {
         return streamListeners != null && !streamListeners.isEmpty();
     }
 
+    // Jalur handoff: penyegaran reference bisa gagal sementara. Alih-alih mematikan
+    // operasi (yang beruntun menjadi EIO di Rout-DM), buka kuncinya saja supaya operasi
+    // boleh mencoba meminta reference lagi pada permintaan berikutnya.
+    public void retryReferenceLater() {
+        requestingReference = false;
+        requestedReference = false;
+    }
+
     public long getDocumentId() {
         return documentId;
     }

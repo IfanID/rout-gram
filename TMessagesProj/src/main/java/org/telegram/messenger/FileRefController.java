@@ -1126,9 +1126,18 @@ public class FileRefController extends BaseController {
         } else {
             if (args[1] instanceof FileLoadOperation) {
                 FileLoadOperation fileLoadOperation = (FileLoadOperation) args[1];
-                fileLoadOperation.requestingReference = false;
-                FileLog.e("debug_loading: " + fileLoadOperation.getCacheFileFinal().getName() + " reference can't update: fail operation ");
-                fileLoadOperation.onFail(false, 0);
+                if (fileLoadOperation.hasStreamListeners()) {
+                    // Operasi jalur handoff/streaming: penyegaran reference bisa gagal
+                    // sementara (mis. jawaban permintaan ulang belum membawa reference
+                    // baru). Jangan matikan operasi, karena kegagalan beruntun inilah yang
+                    // berubah menjadi EIO di Rout-DM lalu menghentikan unduhan.
+                    fileLoadOperation.retryReferenceLater();
+                    HandoffDebugLog.log("reference gagal, operasi stream dipertahankan berkas=" + fileLoadOperation.getFileName());
+                } else {
+                    fileLoadOperation.requestingReference = false;
+                    FileLog.e("debug_loading: " + fileLoadOperation.getCacheFileFinal().getName() + " reference can't update: fail operation ");
+                    fileLoadOperation.onFail(false, 0);
+                }
             }
         }
     }

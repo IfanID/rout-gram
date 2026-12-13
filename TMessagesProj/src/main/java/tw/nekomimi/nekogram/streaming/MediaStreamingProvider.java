@@ -368,8 +368,15 @@ public class MediaStreamingProvider extends ContentProvider {
         // open/close yang menunggu antrean FileLoader, dan unduhan jadi sangat lambat.
         private boolean sourceOpened;
         private long nextReadOffset;
+        // Byte yang benar-benar disalurkan ke Rout-DM, dicatat sekali per detik per
+        // koneksi. Pembaca Rout-DM bisa berhenti meminta tanpa jejak di sisinya,
+        // sedangkan di sini byte yang keluar selalu terlihat.
+        private final String berkas;
+        private long terakhirLogSalur;
+        private long totalDisalur;
 
         public StreamingProxyFileDescriptorCallback(Uri uri) {
+            berkas = uri.getPath();
             var tgUri = uri.buildUpon().scheme("tg").build();
             dataSource = new FileStreamLoadOperation();
             dataSpecBuilder = new DataSpec.Builder().setUri(tgUri);
@@ -431,6 +438,13 @@ public class MediaStreamingProvider extends ContentProvider {
                     throw new ErrnoException("onRead", OsConstants.EAGAIN);
                 }
                 nextReadOffset = offset + bytesRead;
+                totalDisalur += bytesRead;
+                var sekarang = System.currentTimeMillis();
+                if (sekarang - terakhirLogSalur >= 1000) {
+                    terakhirLogSalur = sekarang;
+                    HandoffDebugLog.log("salur berkas=" + berkas + " offset=" + offset
+                            + " hasil=" + bytesRead + " total=" + totalDisalur);
+                }
                 return bytesRead;
             } catch (IOException e) {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar

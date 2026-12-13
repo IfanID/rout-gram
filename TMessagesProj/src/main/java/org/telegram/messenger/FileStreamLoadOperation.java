@@ -65,12 +65,12 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     File currentFile;
     // Stream ini melayani aplikasi luar (Rout-DM), jadi tidak boleh memunculkan progress di chat.
     private boolean handoff;
-    // Jumlah pemulihan operasi mati di sesi baca ini. Sengaja kecil: percobaan ulang
-    // yang panjang membuat satu panggilan baca menggantung lama, dan selama itu
-    // perintah pause/hapus dari Rout-DM ikut tersendat. Rout-DM sendiri tetap
-    // mengulang koneksi, jadi bukan tugas stream ini menunggu lama.
+    // Jumlah pemulihan operasi mati di sesi baca ini. Dibatasi supaya satu panggilan baca
+    // tidak menggantung tanpa batas dan perintah pause/hapus dari Rout-DM tetap sempat
+    // ditangani. Hitungannya direset begitu ada byte yang benar-benar terbaca, jadi
+    // angkanya hanya menghitung kegagalan beruntun tanpa kemajuan.
     private int handoffRecoveryCount;
-    private static final int MAX_HANDOFF_RECOVERIES = 5;
+    private static final int MAX_HANDOFF_RECOVERIES = 15;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -260,7 +260,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         if (countDownLatch != null) {
                             // Tunggu singkat supaya operasi yang baru dibuat sempat memberi
                             // byte pertama; kalau tidak, jangan tahan baca terlalu lama.
-                            countDownLatch.await(1, TimeUnit.SECONDS);
+                            // Jedanya bertambah seiring percobaan supaya kegagalan sesaat
+                            // tidak membakar seluruh jatah percobaan dalam sekejap.
+                            countDownLatch.await(Math.min(1000L * handoffRecoveryCount, 5000L), TimeUnit.MILLISECONDS);
                             countDownLatch = null;
                         }
                         continue;
@@ -339,6 +341,36 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         }
                     } else {
 //                        FileLog.e("FileStreamLoadOperation " + document.id + " read have exact same file");
+                    }
+                    // Rentang yang ditandai selesai belum tentu sudah tertulis ke berkas
+                    // cache. Kalau berkasnya belum sepanjang offset ini, pembacaan
+                    // menghasilkan -1 dan pembaca menganggap berkas habis (Rout-DM melihat
+                    // pread kosong lalu menyambung ulang terus). Selama offset masih di
+                    // dalam ukuran berkas, perlakukan sebagai "belum ada data": batasi byte
+                    // tersedia pada yang benar-benar ada di disk.
+                    if (availableLength > 0 && currentFile != null) {
+                        long onDisk = currentFile.length() - currentOffset;
+                        if (onDisk <= 0) {
+                            if (handoff) {
+                                HandoffDebugLog.logThrottled("tunggufile " + loadOperation.getFileName(), 1000,
+                                        "berkas cache belum sampai offset=" + currentOffset + " panjangBerkas=" + currentFile.length());
+                            }
+                            availableLength = 0;
+                            countDownLatch = new CountDownLatch(1);
+                            if (countDownLatch != null) {
+                                if (handoff) {
+                                    countDownLatch.await(2, TimeUnit.SECONDS);
+                                } else {
+                                    countDownLatch.await(5, TimeUnit.SECONDS);
+                                }
+                                countDownLatch = null;
+                            }
+                            throwIfHandoffPaused();
+                            continue;
+                        }
+                        if (onDisk < availableLength) {
+                            availableLength = (int) onDisk;
+                        }
                     }
                 }
                 if (!opened) {
