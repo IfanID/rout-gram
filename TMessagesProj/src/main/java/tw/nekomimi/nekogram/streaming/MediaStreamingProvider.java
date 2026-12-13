@@ -33,6 +33,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.FileStreamLoadOperation;
 import org.telegram.messenger.ImageLoader;
 import org.telegram.messenger.MessageObject;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 
@@ -307,7 +308,7 @@ public class MediaStreamingProvider extends ContentProvider {
         }
         if (handoff) {
             builder.appendQueryParameter("handoff", "1");
-            String handoffParent = handoffParentOf(parent);
+            String handoffParent = handoffParentOf(currentAccount, parent);
             if (handoffParent != null) {
                 // Identitas pesan ikut di URI: pemetaan rid hanya hidup di memori, jadi
                 // setelah proses Rout Gram mati induknya hilang dan file_reference yang
@@ -319,16 +320,26 @@ public class MediaStreamingProvider extends ContentProvider {
         return builder.build();
     }
 
-    // Format "sent_<channel>_<messageId>" sudah dipahami FileRefController: ia meminta
-    // ulang pesan itu lalu mengambil file_reference baru untuk lokasi berkas yang sama.
+    // Format "sent_<channel>_<messageId>_<accessHash>" sudah dipahami FileRefController:
+    // ia meminta ulang pesan itu lalu mengambil file_reference baru untuk lokasi berkas
+    // yang sama. access_hash ikut disimpan supaya permintaan ulang tetap bisa dilakukan
+    // setelah proses Rout Gram dimulai ulang, ketika kanal belum termuat ke memori.
     // Sengaja tidak memakai bentuk 5 medan milik FileLoader supaya metadata pesan tidak
     // tercatat untuk berkas cache handoff di basis data jalur unduhan.
-    private static String handoffParentOf(Object parent) {
+    private static String handoffParentOf(int currentAccount, Object parent) {
         if (!(parent instanceof MessageObject)) {
             return null;
         }
         MessageObject message = (MessageObject) parent;
-        return "sent_" + message.getChannelId() + "_" + message.getRealId();
+        long channelId = message.getChannelId();
+        long accessHash = 0;
+        if (channelId != 0) {
+            var chat = MessagesController.getInstance(currentAccount).getChat(channelId);
+            if (chat != null) {
+                accessHash = chat.access_hash;
+            }
+        }
+        return "sent_" + channelId + "_" + message.getRealId() + "_" + accessHash;
     }
 
     public static boolean openForStreaming(Activity activity, int currentAccount, TLRPC.Document document, Object parent) {

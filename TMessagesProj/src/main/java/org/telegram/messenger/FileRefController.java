@@ -688,11 +688,16 @@ public class FileRefController extends BaseController {
                 String[] params = string.split("_");
                 if (params.length >= 3) {
                     long channelId = Utilities.parseLong(params[1]);
+                    // Bentuk handoff menyertakan access_hash kanal di medan keempat. Tanpa itu,
+                    // permintaan ulang gagal saat daftar chat belum termuat ke memori (mis.
+                    // setelah proses Rout Gram dimulai ulang Rout-DM), karena input channel
+                    // yang dibentuk hanya berisi id tanpa access_hash.
+                    long accessHash = params.length >= 4 ? Utilities.parseLong(params[3]) : 0;
                     HandoffDebugLog.log("minta reference kunciInduk=" + parentKey + " kanal=" + channelId + " pesan=" + params[2]
-                            + " lokasi=" + locationKey);
+                            + " aksesHash=" + accessHash + " lokasi=" + locationKey);
                     if (channelId != 0) {
                         TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
-                        req.channel = getMessagesController().getInputChannel(channelId);
+                        req.channel = handoffInputChannel(channelId, accessHash);
                         req.id.add(Utilities.parseInt(params[2]));
                         getConnectionsManager().sendRequest(req, (response, error) -> onRequestComplete(locationKey, parentKey, response, error, false, false));
                     } else {
@@ -729,8 +734,43 @@ public class FileRefController extends BaseController {
         }
     }
 
+    // Input channel untuk permintaan ulang reference jalur handoff: pakai kanal yang sudah
+    // termuat bila ada (access_hash-nya paling baru), kalau tidak bentuk dari channel_id +
+    // access_hash yang ikut disimpan di URI handoff.
+    private TLRPC.InputChannel handoffInputChannel(long channelId, long accessHash) {
+        TLRPC.InputChannel channel = getMessagesController().getInputChannel(channelId);
+        if (accessHash != 0 && (channel == null || channel instanceof TLRPC.TL_inputChannelEmpty)) {
+            TLRPC.TL_inputChannel inputChannel = new TLRPC.TL_inputChannel();
+            inputChannel.channel_id = channelId;
+            inputChannel.access_hash = accessHash;
+            return inputChannel;
+        }
+        return channel;
+    }
+
     private boolean isSameReference(byte[] oldRef, byte[] newRef) {
         return Arrays.equals(oldRef, newRef);
+    }
+
+    // Daftar "idPesan:idDokumen" dari jawaban messages.Messages, dipakai saat reference
+    // tidak cocok untuk membedakan "pesan tidak memuat berkas ini" dari galat lain.
+    private static String ringkasDokumenDirespons(TLObject response) {
+        if (!(response instanceof TLRPC.messages_Messages)) {
+            return "-";
+        }
+        TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < res.messages.size(); i++) {
+            TLRPC.Message message = res.messages.get(i);
+            if (message.media == null || message.media.document == null) {
+                continue;
+            }
+            if (builder.length() != 0) {
+                builder.append(',');
+            }
+            builder.append(message.id).append(':').append(message.media.document.id);
+        }
+        return builder.length() == 0 ? "-" : builder.toString();
     }
 
     @SuppressWarnings("unchecked")
@@ -1521,7 +1561,8 @@ public class FileRefController extends BaseController {
                         String bentuk = response == null ? "null" : response.getClass().getSimpleName();
                         int jumlah = response instanceof TLRPC.messages_Messages ? ((TLRPC.messages_Messages) response).messages.size() : -1;
                         HandoffDebugLog.log("reference tidak ada di jawaban berkas=" + operation.getFileName() + " bentuk=" + bentuk
-                                + " pesan=" + jumlah + " lokasi=" + locationKey + " induk=" + parentKey);
+                                + " pesan=" + jumlah + " dokumen=" + ringkasDokumenDirespons(response)
+                                + " lokasi=" + locationKey + " induk=" + parentKey);
                     }
                 }
                 sendErrorToObject(requester.args, 1);
