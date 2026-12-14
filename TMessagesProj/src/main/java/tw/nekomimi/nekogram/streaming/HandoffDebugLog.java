@@ -35,12 +35,14 @@ import java.util.Locale;
  * {@link #requestAccess} saat handoff. Selama izin belum ada, log sementara masuk ke
  * Downloads lewat MediaStore supaya diagnostik tidak hilang.
  *
- * Berkasnya dipakai berulang dan dipotong saat melewati {@link #MAX_BYTES}, jadi tidak
- * pernah menumpuk berkas baru. Hapus kelas ini setelah masalahnya selesai.
+ * Berkasnya dipakai berulang. Saat melewati {@link #MAX_BYTES}, isinya dipindah ke
+ * {@link #OLD_FILE_NAME} lalu berkas baru dimulai, jadi sesi sebelumnya tidak hilang.
+ * Hapus kelas ini setelah masalahnya selesai.
  */
 public final class HandoffDebugLog {
     private static final String DIR_PATH = "Rout/.log/RoutGram";
     private static final String FILE_NAME = "routgram-handoff.log";
+    private static final String OLD_FILE_NAME = "routgram-handoff.old.log";
 
     private static final long MAX_BYTES = 512 * 1024;
 
@@ -186,15 +188,32 @@ public final class HandoffDebugLog {
             long size = truncate ? -1 : target.length();
             // Ukuran tak terbaca diperlakukan seperti berkas penuh, supaya tidak membengkak.
             boolean recycle = size < 0 || size >= MAX_BYTES;
+            if (recycle) {
+                rotateFile(target);
+                size = 0;
+            }
             stream = new FileOutputStream(target, !recycle);
             streamToDocuments = true;
-            written = recycle ? 0 : size;
+            written = size;
             return true;
         } catch (Exception e) {
             FileLog.e(e);
             stream = null;
             return false;
         }
+    }
+
+    /**
+     * Menggeser log berjalan ke {@link #OLD_FILE_NAME} supaya sesi lama masih bisa dibaca,
+     * lalu berkas baru dibuat oleh pemanggil. Berkas .old sebelumnya ditimpa agar di
+     * folder itu tetap hanya ada dua berkas log.
+     */
+    private static void rotateFile(File target) {
+        File previous = new File(target.getParentFile(), OLD_FILE_NAME);
+        //noinspection ResultOfMethodCallIgnored
+        previous.delete();
+        //noinspection ResultOfMethodCallIgnored
+        target.renameTo(previous);
     }
 
     private static boolean openDownloads(Context context, boolean truncate) {
@@ -206,15 +225,54 @@ public final class HandoffDebugLog {
         try {
             long size = truncate ? -1 : sizeOf(resolver, target);
             boolean recycle = size < 0 || size >= MAX_BYTES;
+            if (recycle) {
+                target = rotateInDownloads(context, target);
+                if (target == null) {
+                    stream = null;
+                    return false;
+                }
+                size = 0;
+            }
             stream = resolver.openOutputStream(target, recycle ? "w" : "wa");
             streamToDocuments = false;
-            written = recycle ? 0 : size;
+            written = size;
             return stream != null;
         } catch (Exception e) {
             FileLog.e(e);
             stream = null;
             return false;
         }
+    }
+
+    /**
+     * Versi MediaStore dari {@link #rotateFile}: entri berjalan dinamai ulang menjadi
+     * {@link #OLD_FILE_NAME}, lalu entri baru dibuat untuk log berikutnya.
+     *
+     * @return URI entri baru, atau null bila penggeseran gagal.
+     */
+    private static Uri rotateInDownloads(Context context, Uri target) {
+        var resolver = context.getContentResolver();
+        var collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        // Buang entri .old sebelumnya supaya namanya bebas dipakai lagi.
+        try (Cursor cursor = resolver.query(collection, new String[]{MediaStore.MediaColumns._ID},
+                MediaStore.MediaColumns.DISPLAY_NAME + " = ?", new String[]{OLD_FILE_NAME}, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                resolver.delete(ContentUris.withAppendedId(collection, cursor.getLong(0)), null, null);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        var rename = new ContentValues();
+        rename.put(MediaStore.MediaColumns.DISPLAY_NAME, OLD_FILE_NAME);
+        try {
+            if (resolver.update(target, rename, null, null) <= 0) {
+                return null;
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+            return null;
+        }
+        return insertInDownloads(context);
     }
 
     private static long sizeOf(ContentResolver resolver, Uri target) {
@@ -242,12 +300,16 @@ public final class HandoffDebugLog {
         } catch (Exception e) {
             FileLog.e(e);
         }
+        return insertInDownloads(context);
+    }
+
+    private static Uri insertInDownloads(Context context) {
         var values = new ContentValues();
         values.put(MediaStore.MediaColumns.DISPLAY_NAME, FILE_NAME);
         values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
         try {
-            return resolver.insert(collection, values);
+            return context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
         } catch (Exception e) {
             FileLog.e(e);
             return null;
