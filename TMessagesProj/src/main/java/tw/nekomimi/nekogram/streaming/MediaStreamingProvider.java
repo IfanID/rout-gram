@@ -241,6 +241,12 @@ public class MediaStreamingProvider extends ContentProvider {
         }
     }
 
+    // Penanda build jalur handoff. versionCode APK debug selalu sama (7407), jadi log
+    // tidak bisa membedakan APK lama dan baru dari situ. Tanda ini dicatat sekali per
+    // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-DM.
+    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1";
+    private static boolean tandaBuildDicatat;
+
     @Nullable
     @Override
     public ParcelFileDescriptor openFile(@NonNull Uri uri, @NonNull String mode) throws FileNotFoundException {
@@ -249,6 +255,10 @@ public class MediaStreamingProvider extends ContentProvider {
         }
         if (!"r".equals(mode)) {
             throw new SecurityException("Can only open files for read");
+        }
+        if (!tandaBuildDicatat) {
+            tandaBuildDicatat = true;
+            HandoffDebugLog.log("penanda build=" + TANDA_BUILD + " paket=" + uri.getAuthority());
         }
         var localPath = uri.getQueryParameter("local");
         if (localPath != null) {
