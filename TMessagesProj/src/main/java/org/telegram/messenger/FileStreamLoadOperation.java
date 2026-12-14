@@ -379,6 +379,25 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                 }
                 throwIfHandoffPaused();
                 bytesRead = file.read(buffer, offset, availableLength);
+                if (bytesRead <= 0 && document != null && document.size > 0 && currentOffset < document.size) {
+                    // Penulis berkas dan pembaca ini berlomba: berkas bisa menyusut
+                    // relatif terhadap offset karena byte yang tadi dianggap ada belum
+                    // benar-benar tertulis. Jangan laporkan akhir berkas di tengah
+                    // unduhan; tunggu byte berikutnya lalu biarkan pemanggil meminta ulang.
+                    if (handoff) {
+                        HandoffDebugLog.logThrottled("tunggufile " + loadOperation.getFileName(), 1000,
+                                "berkas cache belum sampai offset=" + currentOffset + " panjangBerkas=" + file.length());
+                    }
+                    countDownLatch = new CountDownLatch(1);
+                    if (handoff) {
+                        countDownLatch.await(2, TimeUnit.SECONDS);
+                    } else {
+                        countDownLatch.await(5, TimeUnit.SECONDS);
+                    }
+                    countDownLatch = null;
+                    throwIfHandoffPaused();
+                    return C.RESULT_NOTHING_READ;
+                }
                 if (bytesRead > 0) {
                     currentOffset += bytesRead;
                     bytesRemaining -= bytesRead;

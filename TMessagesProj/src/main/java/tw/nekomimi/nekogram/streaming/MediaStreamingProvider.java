@@ -426,6 +426,16 @@ public class MediaStreamingProvider extends ContentProvider {
                 }
                 var bytesRead = dataSource.read(data, 0, size);
                 if (bytesRead == C.RESULT_END_OF_INPUT) {
+                    if (this.size > 0 && offset < this.size) {
+                        // Sumber melaporkan habis padahal offset masih di tengah berkas:
+                        // berkas cache belum sepanjang itu. Laporkan "belum siap" supaya
+                        // Rout-DM menunggu dan meminta ulang, bukan menganggap berkas
+                        // tamat lalu berhenti di tengah unduhan.
+                        HandoffDebugLog.logThrottled("onReadTamadini " + berkas, 1000,
+                                "onRead tamat dini offset=" + offset + " ukuran=" + this.size);
+                        closeSource();
+                        throw new ErrnoException("onRead", OsConstants.EAGAIN);
+                    }
                     // Berkas sudah terbaca habis; tutup agar tidak menggantung.
                     closeSource();
                     return 0;
