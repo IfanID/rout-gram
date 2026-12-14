@@ -374,6 +374,10 @@ public class MediaStreamingProvider extends ContentProvider {
         private final String berkas;
         private long terakhirLogSalur;
         private long totalDisalur;
+        // Batas satu panggilan baca menunggu byte sebelum menyerah ke Rout-DM. Cukup panjang
+        // supaya sinyal jelek tidak berubah jadi galat, tapi tetap berbatas supaya pembacaan
+        // tidak menggantung selamanya kalau sumbernya benar-benar macet.
+        private static final long TUNGGU_BACA_MAKS_MS = 20_000L;
 
         public StreamingProxyFileDescriptorCallback(Uri uri) {
             berkas = uri.getPath();
@@ -424,38 +428,49 @@ public class MediaStreamingProvider extends ContentProvider {
                     closeSource();
                     openSourceAt(offset);
                 }
-                var bytesRead = dataSource.read(data, 0, size);
-                if (bytesRead == C.RESULT_END_OF_INPUT) {
-                    if (this.size > 0 && offset < this.size) {
-                        // Sumber melaporkan habis padahal offset masih di tengah berkas:
-                        // berkas cache belum sepanjang itu. Laporkan "belum siap" supaya
-                        // Rout-DM menunggu dan meminta ulang, bukan menganggap berkas
-                        // tamat lalu berhenti di tengah unduhan.
-                        HandoffDebugLog.logThrottled("onReadTamadini " + berkas, 1000,
-                                "onRead tamat dini offset=" + offset + " ukuran=" + this.size);
+                // Pembaca meminta byte di offset tertentu. Sumber bisa belum punya byte itu
+                // (unduhan Telegram menyusul). Daripada melempar galat yang memaksa Rout-DM
+                // membongkar sambungan, tunggu di sini: buka ulang sumber pada offset yang sama
+                // supaya pembacaan berikutnya memblokir sampai byte tersedia.
+                long batasTunggu = System.currentTimeMillis() + TUNGGU_BACA_MAKS_MS;
+                while (true) {
+                    var bytesRead = dataSource.read(data, 0, size);
+                    if (bytesRead > 0) {
+                        nextReadOffset = offset + bytesRead;
+                        totalDisalur += bytesRead;
+                        var sekarang = System.currentTimeMillis();
+                        if (sekarang - terakhirLogSalur >= 1000) {
+                            terakhirLogSalur = sekarang;
+                            HandoffDebugLog.log("salur berkas=" + berkas + " offset=" + offset
+                                    + " hasil=" + bytesRead + " total=" + totalDisalur);
+                        }
+                        return bytesRead;
+                    }
+                    if (bytesRead == C.RESULT_END_OF_INPUT && (this.size <= 0 || offset >= this.size)) {
+                        // Berkas benar-benar habis di ujungnya; beri tahu pembaca supaya berhenti.
+                        closeSource();
+                        return 0;
+                    }
+                    if (System.currentTimeMillis() >= batasTunggu) {
+                        // Jaring pengaman: jangan menggantung satu pembacaan tanpa batas. Setelah
+                        // batas ini, serahkan ke Rout-DM supaya jadwal ulangnya yang bekerja.
+                        HandoffDebugLog.logThrottled("onReadSibuk " + berkas, 1000,
+                                "onRead belum ada byte offset=" + offset + " hasil=" + bytesRead);
                         closeSource();
                         throw new ErrnoException("onRead", OsConstants.EAGAIN);
                     }
-                    // Berkas sudah terbaca habis; tutup agar tidak menggantung.
+                    HandoffDebugLog.logThrottled("onReadTunggu " + berkas, 1000,
+                            "onRead tunggu byte offset=" + offset + " hasil=" + bytesRead);
                     closeSource();
-                    return 0;
+                    try {
+                        // Jeda kecil supaya loop tidak menghajar FileLoader saat byte belum ada.
+                        Thread.sleep(100L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new ErrnoException("onRead", OsConstants.EINTR);
+                    }
+                    openSourceAt(offset);
                 }
-                if (bytesRead <= 0) {
-                    // Belum ada byte yang bisa dibaca: laporkan galat supaya Rout-DM
-                    // mengulang koneksi, bukan menganggap berkasnya sudah habis.
-                    HandoffDebugLog.log("onRead kosong offset=" + offset + " minta=" + size + " hasil=" + bytesRead);
-                    closeSource();
-                    throw new ErrnoException("onRead", OsConstants.EAGAIN);
-                }
-                nextReadOffset = offset + bytesRead;
-                totalDisalur += bytesRead;
-                var sekarang = System.currentTimeMillis();
-                if (sekarang - terakhirLogSalur >= 1000) {
-                    terakhirLogSalur = sekarang;
-                    HandoffDebugLog.log("salur berkas=" + berkas + " offset=" + offset
-                            + " hasil=" + bytesRead + " total=" + totalDisalur);
-                }
-                return bytesRead;
             } catch (IOException e) {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar
                 // berkas cache dan file descriptor tidak bocor, lalu lapor galat.
