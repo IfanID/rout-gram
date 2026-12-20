@@ -244,7 +244,7 @@ public class MediaStreamingProvider extends ContentProvider {
     // Penanda build jalur handoff. versionCode APK debug selalu sama (7407), jadi log
     // tidak bisa membedakan APK lama dan baru dari situ. Tanda ini dicatat sekali per
     // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-Harbor.
-    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1";
+    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1+baca-penuh";
     private static boolean tandaBuildDicatat;
 
     @Nullable
@@ -440,37 +440,71 @@ public class MediaStreamingProvider extends ContentProvider {
                 }
                 // Pembaca meminta byte di offset tertentu. Sumber bisa belum punya byte itu
                 // (unduhan Telegram menyusul). Daripada melempar galat yang memaksa Rout-Harbor
-                // membongkar sambungan, tunggu di sini: buka ulang sumber pada offset yang sama
-                // supaya pembacaan berikutnya memblokir sampai byte tersedia.
+                // membongkar sambungan, tunggu di sini: buka ulang sumber pada posisi yang sudah
+                // terkumpul supaya pembacaan berikutnya memblokir sampai byte tersedia.
+                //
+                // Balasan wajib tepat sebesar yang diminta, kecuali benar-benar sudah di ujung
+                // berkas (kontrak ProxyFileDescriptorCallback). Balasan pendek di tengah berkas
+                // dibaca kernel sebagai akhir berkas lalu memotong ukuran inode penyedia; setelah
+                // itu pembacaan di offset tersebut balik kosong dan Rout-Harbor melapor
+                // "unexpected end of file" padahal unduhannya belum selesai. Karena itu sisa
+                // permintaan dibaca ulang di sini sampai penuh, bukan dikembalikan pendek.
+                int terkumpul = 0;
                 long batasTunggu = System.currentTimeMillis() + TUNGGU_BACA_MAKS_MS;
                 while (true) {
-                    var bytesRead = dataSource.read(data, 0, size);
+                    var bytesRead = dataSource.read(data, terkumpul, size - terkumpul);
                     if (bytesRead > 0) {
-                        nextReadOffset = offset + bytesRead;
+                        terkumpul += bytesRead;
+                        nextReadOffset = offset + terkumpul;
                         totalDisalur += bytesRead;
                         var sekarang = System.currentTimeMillis();
                         if (sekarang - terakhirLogSalur >= 1000) {
                             terakhirLogSalur = sekarang;
                             HandoffDebugLog.log("salur berkas=" + berkas + " offset=" + offset
-                                    + " hasil=" + bytesRead + " total=" + totalDisalur);
+                                    + " hasil=" + bytesRead + " terkumpul=" + terkumpul
+                                    + " minta=" + size + " total=" + totalDisalur);
                         }
-                        return bytesRead;
+                        if (terkumpul == size) {
+                            // Penuh sesuai permintaan: inilah balasan yang benar untuk pembaca.
+                            return terkumpul;
+                        }
+                        if (this.size > 0 && offset + terkumpul >= this.size) {
+                            // Ujung berkas yang sebenarnya; balasan pendek di sini sah.
+                            HandoffDebugLog.logThrottled("onReadAkhir " + berkas, 1000,
+                                    "onRead berhenti di ujung berkas offset=" + offset
+                                            + " terkumpul=" + terkumpul + " minta=" + size);
+                            closeSource();
+                            return terkumpul;
+                        }
+                        continue;
                     }
-                    if (bytesRead == C.RESULT_END_OF_INPUT && (this.size <= 0 || offset >= this.size)) {
+                    boolean ujungNyata = this.size > 0
+                            ? offset + terkumpul >= this.size
+                            : bytesRead == C.RESULT_END_OF_INPUT;
+                    if (ujungNyata) {
+                        if (terkumpul > 0) {
+                            closeSource();
+                            return terkumpul;
+                        }
                         // Berkas benar-benar habis di ujungnya; beri tahu pembaca supaya berhenti.
+                        HandoffDebugLog.logThrottled("onReadAkhir " + berkas, 1000,
+                                "onRead habis di ujung berkas offset=" + offset);
                         closeSource();
                         return 0;
                     }
                     if (System.currentTimeMillis() >= batasTunggu) {
                         // Jaring pengaman: jangan menggantung satu pembacaan tanpa batas. Setelah
                         // batas ini, serahkan ke Rout-Harbor supaya jadwal ulangnya yang bekerja.
+                        // Balasan galat tidak memotong inode, beda dengan balasan pendek.
                         HandoffDebugLog.logThrottled("onReadSibuk " + berkas, 1000,
-                                "onRead belum ada byte offset=" + offset + " hasil=" + bytesRead);
+                                "onRead belum penuh offset=" + offset + " terkumpul=" + terkumpul
+                                        + " minta=" + size + " hasil=" + bytesRead);
                         closeSource();
                         throw new ErrnoException("onRead", OsConstants.EAGAIN);
                     }
                     HandoffDebugLog.logThrottled("onReadTunggu " + berkas, 1000,
-                            "onRead tunggu byte offset=" + offset + " hasil=" + bytesRead);
+                            "onRead tunggu byte offset=" + offset + " terkumpul=" + terkumpul
+                                    + " minta=" + size + " hasil=" + bytesRead);
                     closeSource();
                     try {
                         // Jeda kecil supaya loop tidak menghajar FileLoader saat byte belum ada.
@@ -479,7 +513,7 @@ public class MediaStreamingProvider extends ContentProvider {
                         Thread.currentThread().interrupt();
                         throw new ErrnoException("onRead", OsConstants.EINTR);
                     }
-                    openSourceAt(offset);
+                    openSourceAt(offset + terkumpul);
                 }
             } catch (IOException e) {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar
