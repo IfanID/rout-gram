@@ -151,7 +151,7 @@ public class MediaStreamingProvider extends ContentProvider {
     private static void ensureAppInitialized() {
         try {
             // Jangan menunggu selamanya: kalau init gagal, lebih baik gagal cepat
-            // supaya Rout-DM menampilkan galat daripada menggantung di "menghubungkan".
+            // supaya Rout-Harbor menampilkan galat daripada menggantung di "menghubungkan".
             if (!ApplicationLoader.countDownLatch.await(20, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("Aplikasi belum siap untuk streaming");
             }
@@ -162,7 +162,7 @@ public class MediaStreamingProvider extends ContentProvider {
         ApplicationLoader.postInitApplication();
     }
 
-    // Rout-DM mengabari keadaan unduhan supaya pengambilan byte di sini ikut berhenti/lanjut.
+    // Rout-Harbor mengabari keadaan unduhan supaya pengambilan byte di sini ikut berhenti/lanjut.
     @Nullable
     @Override
     public Bundle call(@NonNull String method, @Nullable String arg, @Nullable Bundle extras) {
@@ -190,7 +190,7 @@ public class MediaStreamingProvider extends ContentProvider {
                             FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             var operation = fileLoader.getLoadOperation(document);
                             if (operation != null && operation.isFailedOrCanceled()) {
-                                // Operasi lama sudah mati; buang agar Rout-DM yang menyambung
+                                // Operasi lama sudah mati; buang agar Rout-Harbor yang menyambung
                                 // ulang membuat operasi baru, bukan menunggu operasi mati.
                                 fileLoader.cancelLoadFile(document, true);
                                 operation = null;
@@ -201,7 +201,7 @@ public class MediaStreamingProvider extends ContentProvider {
                             break;
                         }
                         case "cancel": {
-                            // Unduhan Rout-DM dibatalkan: hentikan prefetch lalu buang salinan cache di sini.
+                            // Unduhan Rout-Harbor dibatalkan: hentikan prefetch lalu buang salinan cache di sini.
                             FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             FileStreamLoadOperation.abortHandoffReads(document.id);
                             fileLoader.cancelLoadFile(document, true);
@@ -209,7 +209,7 @@ public class MediaStreamingProvider extends ContentProvider {
                             break;
                         }
                         case "completed": {
-                            // Unduhan Rout-DM selesai: tidak perlu prefetch lagi, buang salinan cache.
+                            // Unduhan Rout-Harbor selesai: tidak perlu prefetch lagi, buang salinan cache.
                             FileStreamLoadOperation.setHandoffPaused(document.id, false);
                             fileLoader.deleteHandoffCache(document);
                             break;
@@ -243,7 +243,7 @@ public class MediaStreamingProvider extends ContentProvider {
 
     // Penanda build jalur handoff. versionCode APK debug selalu sama (7407), jadi log
     // tidak bisa membedakan APK lama dan baru dari situ. Tanda ini dicatat sekali per
-    // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-DM.
+    // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-Harbor.
     private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1";
     private static boolean tandaBuildDicatat;
 
@@ -278,14 +278,14 @@ public class MediaStreamingProvider extends ContentProvider {
         }
     }
 
-    // Publik agar Rout-DM bisa membaca berkas Telegram yang sama lewat grant izin per-URI.
+    // Publik agar Rout-Harbor bisa membaca berkas Telegram yang sama lewat grant izin per-URI.
     @Nullable
     @RequiresApi(api = Build.VERSION_CODES.O)
     public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent) {
         return getStreamingUri(currentAccount, document, parent, false);
     }
 
-    // handoff=true menandai stream yang diserahkan ke aplikasi luar (Rout-DM): tanpa progress di chat.
+    // handoff=true menandai stream yang diserahkan ke aplikasi luar (Rout-Harbor): tanpa progress di chat.
     @Nullable
     @RequiresApi(api = Build.VERSION_CODES.O)
     public static Uri getStreamingUri(int currentAccount, TLRPC.Document document, Object parent, boolean handoff) {
@@ -322,7 +322,7 @@ public class MediaStreamingProvider extends ContentProvider {
             if (handoffParent != null) {
                 // Identitas pesan ikut di URI: pemetaan rid hanya hidup di memori, jadi
                 // setelah proses Rout Gram mati induknya hilang dan file_reference yang
-                // kedaluwarsa tidak bisa disegarkan. Rout-DM menyimpan URI ini lama.
+                // kedaluwarsa tidak bisa disegarkan. Rout-Harbor menyimpan URI ini lama.
                 builder.appendQueryParameter("parent", handoffParent);
             }
         }
@@ -373,18 +373,18 @@ public class MediaStreamingProvider extends ContentProvider {
         private long size;
         private final DataSource dataSource;
         private final DataSpec.Builder dataSpecBuilder;
-        // Pembacaan Rout-DM hampir selalu berurutan, jadi sumber dibiarkan terbuka dan
+        // Pembacaan Rout-Harbor hampir selalu berurutan, jadi sumber dibiarkan terbuka dan
         // hanya dibuka ulang saat posisinya melompat. Tanpa ini setiap 8 KB melakukan
         // open/close yang menunggu antrean FileLoader, dan unduhan jadi sangat lambat.
         private boolean sourceOpened;
         private long nextReadOffset;
-        // Byte yang benar-benar disalurkan ke Rout-DM, dicatat sekali per detik per
-        // koneksi. Pembaca Rout-DM bisa berhenti meminta tanpa jejak di sisinya,
+        // Byte yang benar-benar disalurkan ke Rout-Harbor, dicatat sekali per detik per
+        // koneksi. Pembaca Rout-Harbor bisa berhenti meminta tanpa jejak di sisinya,
         // sedangkan di sini byte yang keluar selalu terlihat.
         private final String berkas;
         private long terakhirLogSalur;
         private long totalDisalur;
-        // Batas satu panggilan baca menunggu byte sebelum menyerah ke Rout-DM. Cukup panjang
+        // Batas satu panggilan baca menunggu byte sebelum menyerah ke Rout-Harbor. Cukup panjang
         // supaya sinyal jelek tidak berubah jadi galat, tapi tetap berbatas supaya pembacaan
         // tidak menggantung selamanya kalau sumbernya benar-benar macet.
         private static final long TUNGGU_BACA_MAKS_MS = 20_000L;
@@ -396,7 +396,7 @@ public class MediaStreamingProvider extends ContentProvider {
             dataSpecBuilder = new DataSpec.Builder().setUri(tgUri);
             // Ukuran sudah dikirim di parameter URI, jadi tidak perlu membuka stream
             // (dan menunggu byte pertama MTProto) hanya untuk mengetahui panjang berkas.
-            // Tanpa ini openFileDescriptor di Rout-DM menggantung di status "menghubungkan".
+            // Tanpa ini openFileDescriptor di Rout-Harbor menggantung di status "menghubungkan".
             long parsedSize;
             try {
                 parsedSize = Long.parseLong(uri.getQueryParameter("size"));
@@ -434,12 +434,12 @@ public class MediaStreamingProvider extends ContentProvider {
                 if (!sourceOpened) {
                     openSourceAt(offset);
                 } else if (offset != nextReadOffset) {
-                    // Rout-DM melanjutkan dari posisi lain: sumber lama tidak cocok lagi.
+                    // Rout-Harbor melanjutkan dari posisi lain: sumber lama tidak cocok lagi.
                     closeSource();
                     openSourceAt(offset);
                 }
                 // Pembaca meminta byte di offset tertentu. Sumber bisa belum punya byte itu
-                // (unduhan Telegram menyusul). Daripada melempar galat yang memaksa Rout-DM
+                // (unduhan Telegram menyusul). Daripada melempar galat yang memaksa Rout-Harbor
                 // membongkar sambungan, tunggu di sini: buka ulang sumber pada offset yang sama
                 // supaya pembacaan berikutnya memblokir sampai byte tersedia.
                 long batasTunggu = System.currentTimeMillis() + TUNGGU_BACA_MAKS_MS;
@@ -463,7 +463,7 @@ public class MediaStreamingProvider extends ContentProvider {
                     }
                     if (System.currentTimeMillis() >= batasTunggu) {
                         // Jaring pengaman: jangan menggantung satu pembacaan tanpa batas. Setelah
-                        // batas ini, serahkan ke Rout-DM supaya jadwal ulangnya yang bekerja.
+                        // batas ini, serahkan ke Rout-Harbor supaya jadwal ulangnya yang bekerja.
                         HandoffDebugLog.logThrottled("onReadSibuk " + berkas, 1000,
                                 "onRead belum ada byte offset=" + offset + " hasil=" + bytesRead);
                         closeSource();
@@ -491,7 +491,7 @@ public class MediaStreamingProvider extends ContentProvider {
                     FileLog.e(e);
                     HandoffDebugLog.log("onRead IOException offset=" + offset + " pesan=" + e.getMessage());
                 }
-                // Kode errno dibedakan per penyebab supaya Rout-DM bisa membedakan
+                // Kode errno dibedakan per penyebab supaya Rout-Harbor bisa membedakan
                 // "operasi mati", "pause", dan galat lain tanpa perlu logcat.
                 throw new ErrnoException("onRead", errnoFor(e));
             }

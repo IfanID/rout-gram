@@ -590,7 +590,7 @@ public class FileLoader extends BaseController {
         }
     }
 
-    // Handoff ke Rout-DM: buang salinan cache privat yang dibuat khusus untuk stream.
+    // Handoff ke Rout-Harbor: buang salinan cache privat yang dibuat khusus untuk stream.
     // Hanya berkas di cache yang disentuh, jadi berkas simpanan user tetap aman.
     public void deleteHandoffCache(TLRPC.Document document) {
         if (document == null) {
@@ -878,7 +878,7 @@ public class FileLoader extends BaseController {
             FileLog.e(new RuntimeException("cant get hash from " + document));
             return null;
         }
-        // Stream senyap (mis. berkas yang diserahkan ke Rout-DM) tidak didaftarkan di UI
+        // Stream senyap (mis. berkas yang diserahkan ke Rout-Harbor) tidak didaftarkan di UI
         // agar chat tidak menampilkan progress unduhan kedua.
         if (!silent && cacheType != 10 && !TextUtils.isEmpty(fileName) && !fileName.contains("" + Integer.MIN_VALUE)) {
             loadOperationPathsUI.put(fileName, new LoadOperationUIObject());
@@ -971,7 +971,7 @@ public class FileLoader extends BaseController {
         String storeFileName = fileName;
 
         if (silent) {
-            // Handoff ke Rout-DM: simpan hanya di cache privat, agar tidak muncul
+            // Handoff ke Rout-Harbor: simpan hanya di cache privat, agar tidak muncul
             // salinan di "Telegram Video/Documents" seperti unduhan biasa.
             storeDir = getDirectory(MEDIA_DIR_CACHE);
         } else if (cacheType == 0 || cacheType == 10 || isStory) {
@@ -1064,7 +1064,7 @@ public class FileLoader extends BaseController {
 
                 if (!operation.isPreloadVideoOperation()) {
                     loadOperationPathsUI.remove(fileName);
-                    // Handoff Rout-DM tidak memberi tahu UI chat: dari sudut pandang user,
+                    // Handoff Rout-Harbor tidak memberi tahu UI chat: dari sudut pandang user,
                     // Rout Gram tidak mengunduh berkas ini.
                     if (delegate != null && !silent) {
                         delegate.fileDidLoaded(fileName, finalFile, parentObject, finalType);
@@ -1230,7 +1230,7 @@ public class FileLoader extends BaseController {
         return loadStreamFile(stream, document, location, parentObject, offset, priority, loadingPriority, document == null ? 1 : 0, false);
     }
 
-    // Varian senyap: byte mengalir untuk pihak luar (Rout-DM) tanpa memunculkan progress di chat.
+    // Varian senyap: byte mengalir untuk pihak luar (Rout-Harbor) tanpa memunculkan progress di chat.
     public FileLoadOperation loadStreamFileSilent(final FileLoadOperationStream stream, final TLRPC.Document document, final Object parentObject, final long offset, int loadingPriority) {
         return loadStreamFile(stream, document, null, parentObject, offset, false, loadingPriority, 0, true);
     }

@@ -78,7 +78,7 @@
     <uses-permission android:name="me.everything.badger.permission.BADGE_COUNT_WRITE"/>
     <uses-permission android:name="com.android.vending.BILLING"/>
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-    <!-- Jalur log handoff Rout-DM menulis langsung ke Documents/Rout/.log/RoutGram. -->
+    <!-- Jalur log handoff Rout-Harbor menulis langsung ke Documents/Rout/.log/RoutGram. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
@@ -100,8 +100,8 @@
         </intent>
         <package android:name="com.xiaomi.aiasst.vision"/>
         <package android:name="com.google.android.googlequicksearchbox"/>
-        <package android:name="com.rout.dm"/>
-        <package android:name="com.rout.dm.dev"/>
+        <package android:name="com.rout.harbor"/>
+        <package android:name="com.rout.harbor.dev"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:scheme="tg"/>

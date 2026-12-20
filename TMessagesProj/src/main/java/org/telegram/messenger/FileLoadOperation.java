@@ -812,13 +812,13 @@ public class FileLoadOperation {
     }
 
     // Menandai operasi yang dipakai jalur handoff, supaya diagnostik reference hanya
-    // ramai untuk berkas yang diserahkan ke Rout-DM, bukan semua unduhan.
+    // ramai untuk berkas yang diserahkan ke Rout-Harbor, bukan semua unduhan.
     public boolean hasStreamListeners() {
         return streamListeners != null && !streamListeners.isEmpty();
     }
 
     // Jalur handoff: penyegaran reference bisa gagal sementara. Alih-alih mematikan
-    // operasi (yang beruntun menjadi EIO di Rout-DM), buka kuncinya saja supaya operasi
+    // operasi (yang beruntun menjadi EIO di Rout-Harbor), buka kuncinya saja supaya operasi
     // boleh mencoba meminta reference lagi pada permintaan berikutnya.
     public void retryReferenceLater() {
         requestingReference = false;

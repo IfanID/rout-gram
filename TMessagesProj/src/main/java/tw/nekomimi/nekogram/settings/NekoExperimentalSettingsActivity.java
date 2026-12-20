@@ -65,8 +65,8 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
         items.add(TextSettingsCellFactory.of(downloadManagerRow, LocaleController.getString(R.string.DownloadManager), switch (NekoConfig.downloadManagerChoice) {
             case NekoConfig.DOWNLOAD_MANAGER_BUILTIN ->
                     LocaleController.getString(R.string.DownloadManagerBuiltin);
-            case NekoConfig.DOWNLOAD_MANAGER_ROUT_DM ->
-                    LocaleController.getString(R.string.DownloadManagerRoutDm);
+            case NekoConfig.DOWNLOAD_MANAGER_ROUT_HARBOR ->
+                    LocaleController.getString(R.string.DownloadManagerRoutHarbor);
             default -> LocaleController.getString(R.string.DownloadManagerAsk);
         }).slug("downloadManager"));
         items.add(UItem.asCheck(localCustomEmojiRow, LocaleController.getString(R.string.LocalCustomEmoji)).slug("localCustomEmoji").setChecked(NekoConfig.localCustomEmoji));
@@ -202,8 +202,8 @@ public class NekoExperimentalSettingsActivity extends BaseNekoSettingsActivity {
             types.add(NekoConfig.DOWNLOAD_MANAGER_ASK);
             arrayList.add(LocaleController.getString(R.string.DownloadManagerBuiltin));
             types.add(NekoConfig.DOWNLOAD_MANAGER_BUILTIN);
-            arrayList.add(LocaleController.getString(R.string.DownloadManagerRoutDm));
-            types.add(NekoConfig.DOWNLOAD_MANAGER_ROUT_DM);
+            arrayList.add(LocaleController.getString(R.string.DownloadManagerRoutHarbor));
+            types.add(NekoConfig.DOWNLOAD_MANAGER_ROUT_HARBOR);
             showPopup(arrayList, types.indexOf(NekoConfig.downloadManagerChoice), item, view, i -> {
                 NekoConfig.setDownloadManagerChoice(types.get(i));
                 listView.adapter.notifyItemChanged(position, PARTIAL);

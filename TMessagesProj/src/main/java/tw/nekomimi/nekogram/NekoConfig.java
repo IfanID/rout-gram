@@ -55,7 +55,7 @@ public class NekoConfig {
 
     public static final int DOWNLOAD_MANAGER_ASK = 0;
     public static final int DOWNLOAD_MANAGER_BUILTIN = 1;
-    public static final int DOWNLOAD_MANAGER_ROUT_DM = 2;
+    public static final int DOWNLOAD_MANAGER_ROUT_HARBOR = 2;
 
     public static final int TRANSCRIBE_AUTO = 0;
     public static final int TRANSCRIBE_PREMIUM = 1;

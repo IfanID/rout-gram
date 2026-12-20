@@ -9,17 +9,19 @@ import android.net.Uri;
 import org.telegram.messenger.FileLog;
 
 /**
- * Jembatan mengirim unduhan ke aplikasi Rout-DM (AB Download Manager).
+ * Jembatan mengirim unduhan ke aplikasi Rout-Harbor (Mister Download Manager).
  * Berkas Telegram diserahkan sebagai content:// dari MediaStreamingProvider,
- * sehingga Rout-DM membaca byte-nya lewat MTProto tanpa unduh ulang.
+ * sehingga Rout-Harbor membaca byte-nya lewat MTProto tanpa unduh ulang.
  */
-public class RoutDmBridge {
+public class RoutHarborBridge {
 
-    public static final String PACKAGE = "com.rout.dm";
-    public static final String DEBUG_PACKAGE = "com.rout.dm.dev";
-    private static final String ADD_DOWNLOAD_ACTIVITY = "com.abdownloadmanager.android.pages.add.AddDownloadActivity";
+    public static final String PACKAGE = "com.rout.harbor";
+    public static final String DEBUG_PACKAGE = "com.rout.harbor.dev";
+    // Namespace Rout-Harbor masih memakai namespace upstream MDM, jadi penerimanya
+    // activity utama MDM, bukan activity tambahan.
+    private static final String MDM_MAIN_ACTIVITY = "com.misterdownloadmanager.android.MainActivity";
 
-    // Paket Rout-DM yang terpasang (release atau debug), atau null bila tidak ada.
+    // Paket Rout-Harbor yang terpasang (release atau debug), atau null bila tidak ada.
     public static String getInstalledPackage(Context context) {
         if (isPackageInstalled(context, PACKAGE)) {
             return PACKAGE;
@@ -50,10 +52,10 @@ public class RoutDmBridge {
         }
         try {
             var intent = new Intent(Intent.ACTION_VIEW);
-            intent.setComponent(new ComponentName(packageName, ADD_DOWNLOAD_ACTIVITY));
+            intent.setComponent(new ComponentName(packageName, MDM_MAIN_ACTIVITY));
             intent.setDataAndType(contentUri, mimeType);
             // Izin per-URI hanya berlaku untuk data, jadi berkas dikirim lewat setData.
-            // Unduhan diselesaikan Rout-DM di service setelah activity penerima selesai,
+            // Unduhan diselesaikan Rout-Harbor setelah activity penerima selesai,
             // maka izin harus bisa dipersistensi agar byte masih terbaca saat itu.
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                     | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION

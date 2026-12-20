@@ -355,8 +355,8 @@
     <string name="DownloadManager">Download manager</string>
     <string name="DownloadManagerAsk">Ask every time</string>
     <string name="DownloadManagerBuiltin">Rout Gram</string>
-    <string name="DownloadManagerRoutDm">Rout-DM</string>
-    <string name="DownloadManagerRoutDmFailed">Rout-DM could not start the download</string>
+    <string name="DownloadManagerRoutHarbor">Rout-Harbor</string>
+    <string name="DownloadManagerRoutHarborFailed">Rout-Harbor could not start the download</string>
     <string name="DownloadVia">Download with</string>
 
     <!-- Accessibility -->

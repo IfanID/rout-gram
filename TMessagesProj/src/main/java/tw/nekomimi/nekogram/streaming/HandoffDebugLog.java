@@ -27,10 +27,10 @@ import java.util.HashMap;
 import java.util.Locale;
 
 /**
- * Log diagnostik sementara untuk jalur streaming handoff (Rout Gram -> Rout-DM).
+ * Log diagnostik sementara untuk jalur streaming handoff (Rout Gram -> Rout-Harbor).
  *
  * Berkas utama ada di `Documents/Rout/.log/RoutGram/routgram-handoff.log` dan ditulis
- * lewat {@link File} mentah, sama seperti Rout-DM; jalur itu legal hanya setelah user
+ * lewat {@link File} mentah, sama seperti Rout-Harbor; jalur itu legal hanya setelah user
  * memberi izin "Akses semua berkas" (MANAGE_EXTERNAL_STORAGE), yang diminta lewat
  * {@link #requestAccess} saat handoff. Selama izin belum ada, log sementara masuk ke
  * Downloads lewat MediaStore supaya diagnostik tidak hilang.
@@ -58,7 +58,7 @@ public final class HandoffDebugLog {
     private static boolean accessAsked;
     // Waktu tulis terakhir per kunci, supaya pesan diagnostik berulang tidak membanjiri log.
     private static final HashMap<String, Long> throttleTimes = new HashMap<>();
-    // Log ini sering disejajarkan dengan log Rout-DM; jam lokal HP dipakai supaya
+    // Log ini sering disejajarkan dengan log Rout-Harbor; jam lokal HP dipakai supaya
     // dua berkas itu bisa dibandingkan langsung. Pemakaian hanya di dalam LOCK.
     private static final SimpleDateFormat TIME_FORMAT = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
 

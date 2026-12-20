@@ -690,7 +690,7 @@ public class FileRefController extends BaseController {
                     long channelId = Utilities.parseLong(params[1]);
                     // Bentuk handoff menyertakan access_hash kanal di medan keempat. Tanpa itu,
                     // permintaan ulang gagal saat daftar chat belum termuat ke memori (mis.
-                    // setelah proses Rout Gram dimulai ulang Rout-DM), karena input channel
+                    // setelah proses Rout Gram dimulai ulang Rout-Harbor), karena input channel
                     // yang dibentuk hanya berisi id tanpa access_hash.
                     long accessHash = params.length >= 4 ? Utilities.parseLong(params[3]) : 0;
                     HandoffDebugLog.log("minta reference kunciInduk=" + parentKey + " kanal=" + channelId + " pesan=" + params[2]
@@ -1130,7 +1130,7 @@ public class FileRefController extends BaseController {
                     // Operasi jalur handoff/streaming: penyegaran reference bisa gagal
                     // sementara (mis. jawaban permintaan ulang belum membawa reference
                     // baru). Jangan matikan operasi, karena kegagalan beruntun inilah yang
-                    // berubah menjadi EIO di Rout-DM lalu menghentikan unduhan.
+                    // berubah menjadi EIO di Rout-Harbor lalu menghentikan unduhan.
                     fileLoadOperation.retryReferenceLater();
                     HandoffDebugLog.log("reference gagal, operasi stream dipertahankan berkas=" + fileLoadOperation.getFileName());
                 } else {

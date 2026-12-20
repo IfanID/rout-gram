@@ -45,8 +45,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
 
     public static final ConcurrentHashMap<Long, FileStreamLoadOperation> allStreams = new ConcurrentHashMap<>();
 
-    // Dokumen handoff (Rout-DM) yang sedang dijeda: pembacaan berikutnya harus gagal
-    // cepat, karena Rout-DM memang sedang tidak menunggu byte.
+    // Dokumen handoff (Rout-Harbor) yang sedang dijeda: pembacaan berikutnya harus gagal
+    // cepat, karena Rout-Harbor memang sedang tidak menunggu byte.
     private static final ConcurrentHashMap<Long, Boolean> handoffPaused = new ConcurrentHashMap<>();
 
     private FileLoadOperation loadOperation;
@@ -63,10 +63,10 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     private Object parentObject;
     private int currentAccount;
     File currentFile;
-    // Stream ini melayani aplikasi luar (Rout-DM), jadi tidak boleh memunculkan progress di chat.
+    // Stream ini melayani aplikasi luar (Rout-Harbor), jadi tidak boleh memunculkan progress di chat.
     private boolean handoff;
     // Jumlah pemulihan operasi mati di sesi baca ini. Dibatasi supaya satu panggilan baca
-    // tidak menggantung tanpa batas dan perintah pause/hapus dari Rout-DM tetap sempat
+    // tidak menggantung tanpa batas dan perintah pause/hapus dari Rout-Harbor tetap sempat
     // ditangani. Hitungannya direset begitu ada byte yang benar-benar terbaca, jadi
     // angkanya hanya menghitung kegagalan beruntun tanpa kemajuan.
     private int handoffRecoveryCount;
@@ -98,8 +98,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         return integer;
     }
 
-    // Rout-DM mengabari pause/lanjut. Selagi dijeda, pembacaan berikutnya diputus
-    // cepat supaya Rout-DM tak menunggu byte yang memang tidak akan dikirim.
+    // Rout-Harbor mengabari pause/lanjut. Selagi dijeda, pembacaan berikutnya diputus
+    // cepat supaya Rout-Harbor tak menunggu byte yang memang tidak akan dikirim.
     public static void setHandoffPaused(long documentId, boolean paused) {
         if (paused) {
             handoffPaused.put(documentId, Boolean.TRUE);
@@ -109,7 +109,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     }
 
     // Membangunkan pembacaan yang sedang menunggu byte. Tanpa ini, pembacaan
-    // menggantung di await() dan Rout-DM tidak pernah selesai berhenti.
+    // menggantung di await() dan Rout-Harbor tidak pernah selesai berhenti.
     public static void abortHandoffReads(long documentId) {
         FileStreamLoadOperation stream = allStreams.get(documentId);
         if (stream == null || !stream.handoff) {
@@ -159,7 +159,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
             document.attributes.add(new TLRPC.TL_documentAttributeAudio());
         }
         if (handoff && parentObject == null) {
-            // URI lama (tanpa parameter parent) masih bisa datang dari Rout-DM: tanpa
+            // URI lama (tanpa parameter parent) masih bisa datang dari Rout-Harbor: tanpa
             // induk, file_reference yang kedaluwarsa tidak bisa disegarkan. Catat saja.
             HandoffDebugLog.log("induk pesan tidak ditemukan, offset=" + dataSpec.position + " id=" + document.id);
         }
@@ -207,7 +207,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         return FileLoader.PRIORITY_HIGH;
     }
 
-    // Handoff (Rout-DM) memakai jalur senyap supaya tidak ada progress unduhan di chat.
+    // Handoff (Rout-Harbor) memakai jalur senyap supaya tidak ada progress unduhan di chat.
     private FileLoadOperation startStreamLoad(long offset) {
         var fileLoader = FileLoader.getInstance(currentAccount);
         if (handoff) {
@@ -240,7 +240,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         // Operasi sumber bisa mati karena galat jaringan sesaat. Untuk handoff,
                         // jangan langsung menggagalkan pembacaan: buang operasi mati lalu mulai
                         // ulang dari posisi sekarang. Progress di temp file tetap dipakai.
-                        // Kalau gagal terus (bukan sesaat), baru lapor galat ke Rout-DM.
+                        // Kalau gagal terus (bukan sesaat), baru lapor galat ke Rout-Harbor.
                         if (handoffRecoveryCount >= MAX_HANDOFF_RECOVERIES) {
                             HandoffDebugLog.log("operasi mati berulang, menyerah di offset=" + currentOffset);
                             throw new IOException("handoff: operasi unduhan gagal");
@@ -289,7 +289,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
 //                        FileLog.e("FileStreamLoadOperation " + document.id + " read sleeping.... Zzz");
                         if (countDownLatch != null) {
                             if (handoff) {
-                                // Jaring pengaman: kalau sinyal pause Rout-DM tidak sampai,
+                                // Jaring pengaman: kalau sinyal pause Rout-Harbor tidak sampai,
                                 // jangan biarkan pread menunggu selamanya. Bangun tiap 2 detik
                                 // lalu periksa ulang tanda jeda.
                                 countDownLatch.await(2, TimeUnit.SECONDS);
@@ -344,7 +344,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     }
                     // Rentang yang ditandai selesai belum tentu sudah tertulis ke berkas
                     // cache. Kalau berkasnya belum sepanjang offset ini, pembacaan
-                    // menghasilkan -1 dan pembaca menganggap berkas habis (Rout-DM melihat
+                    // menghasilkan -1 dan pembaca menganggap berkas habis (Rout-Harbor melihat
                     // pread kosong lalu menyambung ulang terus). Selama offset masih di
                     // dalam ukuran berkas, perlakukan sebagai "belum ada data": batasi byte
                     // tersedia pada yang benar-benar ada di disk.

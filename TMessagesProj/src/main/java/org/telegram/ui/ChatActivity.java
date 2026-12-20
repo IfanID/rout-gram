@@ -364,7 +364,7 @@ import tw.nekomimi.nekogram.helpers.QrHelper;
 import tw.nekomimi.nekogram.helpers.EmojiHelper;
 import tw.nekomimi.nekogram.streaming.HandoffDebugLog;
 import tw.nekomimi.nekogram.streaming.MediaStreamingProvider;
-import tw.nekomimi.nekogram.streaming.RoutDmBridge;
+import tw.nekomimi.nekogram.streaming.RoutHarborBridge;
 import tw.nekomimi.nekogram.tlv.TlViewer;
 import tw.nekomimi.nekogram.translator.Translator;
 import tw.nekomimi.nekogram.translator.TranslatorSettingsPopupWrapper;
@@ -874,7 +874,7 @@ public class ChatActivity extends BaseFragment implements
     private boolean wasPaused;
     boolean firstOpen = true;
     // Unduhan yang tertahan menunggu layar izin log handoff.
-    private ArrayList<MessageObject> pendingRoutDmObjects;
+    private ArrayList<MessageObject> pendingRoutHarborObjects;
     private int replyImageSize;
     private int replyImageCacheType;
     private TLRPC.PhotoSize replyImageLocation;
@@ -22083,7 +22083,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
         if (requestCode == HandoffDebugLog.REQUEST_ACCESS) {
-            continuePendingRoutDm();
+            continuePendingRoutHarbor();
             return;
         }
         if (resultCode == Activity.RESULT_OK) {
@@ -31809,7 +31809,7 @@ public class ChatActivity extends BaseFragment implements
     public void onResume() {
         super.onResume();
         checkShowBlur(false);
-        continuePendingRoutDm();
+        continuePendingRoutHarbor();
         activityResumeTime = System.currentTimeMillis();
         if (wasPaused && currentUser != null && currentUser.bot && chatMode == MODE_DEFAULT) {
             // the chat was kept open (back stack, app in background): the bot's description is not pushed by the server
@@ -35929,7 +35929,7 @@ public class ChatActivity extends BaseFragment implements
                 // sebelum field-nya dikosongkan di akhir processSelectedOption.
                 final MessageObject object = selectedObject;
                 final MessageObject.GroupedMessages group = selectedObjectGroup;
-                if (maybeRouteToRoutDm(object, group)) {
+                if (maybeRouteToRoutHarbor(object, group)) {
                     break;
                 }
                 saveSelectedToDownloadsOrMusic(object, group);
@@ -36757,7 +36757,7 @@ public class ChatActivity extends BaseFragment implements
         });
     }
 
-    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
+    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-Harbor.
     private boolean hasRoutableDocument(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         if (selectedObjectGroup != null) {
             for (MessageObject object : selectedObjectGroup.messages) {
@@ -36770,8 +36770,8 @@ public class ChatActivity extends BaseFragment implements
         return selectedObject != null && selectedObject.getDocument() != null;
     }
 
-    // true berarti unduhan sudah ditangani Rout-DM atau lewat pemilih mesin unduh.
-    private boolean maybeRouteToRoutDm(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
+    // true berarti unduhan sudah ditangani Rout-Harbor atau lewat pemilih mesin unduh.
+    private boolean maybeRouteToRoutHarbor(MessageObject selectedObject, MessageObject.GroupedMessages selectedObjectGroup) {
         int choice = NekoConfig.downloadManagerChoice;
         if (choice == NekoConfig.DOWNLOAD_MANAGER_BUILTIN || getParentActivity() == null) {
             return false;
@@ -36780,8 +36780,8 @@ public class ChatActivity extends BaseFragment implements
             return false;
         }
         ArrayList<MessageObject> objects = collectSelectedObjects(selectedObject, selectedObjectGroup);
-        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
-            ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_HARBOR) {
+            ArrayList<MessageObject> notSent = sendObjectsToRoutHarbor(objects);
             if (notSent.size() == objects.size()) {
                 return false;
             }
@@ -36790,7 +36790,7 @@ public class ChatActivity extends BaseFragment implements
             }
             return true;
         }
-        if (!RoutDmBridge.isInstalled(getParentActivity())) {
+        if (!RoutHarborBridge.isInstalled(getParentActivity())) {
             return false;
         }
         showDownloadEngineChooser(objects, this::saveObjectsToDownloadsOrMusic);
@@ -36808,8 +36808,8 @@ public class ChatActivity extends BaseFragment implements
             saveObjectsToDownloadsOrMusic(objects);
             return;
         }
-        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_DM) {
-            ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+        if (choice == NekoConfig.DOWNLOAD_MANAGER_ROUT_HARBOR) {
+            ArrayList<MessageObject> notSent = sendObjectsToRoutHarbor(objects);
             if (notSent.size() == objects.size()) {
                 saveObjectsToDownloadsOrMusic(objects);
             } else if (!notSent.isEmpty()) {
@@ -36817,7 +36817,7 @@ public class ChatActivity extends BaseFragment implements
             }
             return;
         }
-        if (!RoutDmBridge.isInstalled(getParentActivity())) {
+        if (!RoutHarborBridge.isInstalled(getParentActivity())) {
             saveObjectsToDownloadsOrMusic(objects);
             return;
         }
@@ -36839,7 +36839,7 @@ public class ChatActivity extends BaseFragment implements
         return objects;
     }
 
-    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-DM.
+    // Unduhan media ini perlu dokumen; foto dan sejenisnya belum didukung Rout-Harbor.
     private boolean hasRoutableDocument(ArrayList<MessageObject> objects) {
         for (MessageObject object : objects) {
             if (object.getDocument() != null) {
@@ -36850,7 +36850,7 @@ public class ChatActivity extends BaseFragment implements
     }
 
     // Pemilih mesin unduh untuk sebuah daftar objek. builtinSaver dipakai saat user memilih
-    // mesin bawaan, atau untuk sisa objek yang tidak bisa dikirim ke Rout-DM.
+    // mesin bawaan, atau untuk sisa objek yang tidak bisa dikirim ke Rout-Harbor.
     private void showDownloadEngineChooser(ArrayList<MessageObject> objects, Consumer<ArrayList<MessageObject>> builtinSaver) {
         if (getParentActivity() == null) {
             return;
@@ -36859,11 +36859,11 @@ public class ChatActivity extends BaseFragment implements
         builder.setTitle(LocaleController.getString(R.string.DownloadVia));
         builder.setItems(new CharSequence[]{
                 LocaleController.getString(R.string.DownloadManagerBuiltin),
-                LocaleController.getString(R.string.DownloadManagerRoutDm)}, (dialog, which) -> {
+                LocaleController.getString(R.string.DownloadManagerRoutHarbor)}, (dialog, which) -> {
             if (which == 1) {
-                ArrayList<MessageObject> notSent = sendObjectsToRoutDm(objects);
+                ArrayList<MessageObject> notSent = sendObjectsToRoutHarbor(objects);
                 if (notSent.size() == objects.size()) {
-                    showRoutDmUnavailable();
+                    showRoutHarborUnavailable();
                 } else if (!notSent.isEmpty()) {
                     builtinSaver.accept(notSent);
                 }
@@ -36874,10 +36874,10 @@ public class ChatActivity extends BaseFragment implements
         showDialog(builder.create());
     }
 
-    // Mengirim dokumen yang punya URI streaming ke Rout-DM lewat content:// agar hanya Rout-DM
+    // Mengirim dokumen yang punya URI streaming ke Rout-Harbor lewat content:// agar hanya Rout-Harbor
     // yang menulis hasilnya. Objek yang tidak terkirim (tanpa dokumen, tanpa URI, atau gagal)
     // dikembalikan agar bisa jatuh ke mesin bawaan.
-    private ArrayList<MessageObject> sendObjectsToRoutDm(ArrayList<MessageObject> objects) {
+    private ArrayList<MessageObject> sendObjectsToRoutHarbor(ArrayList<MessageObject> objects) {
         ArrayList<MessageObject> notSent = new ArrayList<>();
         if (getParentActivity() == null) {
             notSent.addAll(objects);
@@ -36885,18 +36885,18 @@ public class ChatActivity extends BaseFragment implements
         }
         // Log handoff memerlukan izin "Akses semua berkas"; izin diminta sekali di sini
         // supaya user tidak perlu menyusuri menu Experiment. Unduhan dilanjutkan otomatis
-        // saat app kembali aktif (lihat continuePendingRoutDm).
+        // saat app kembali aktif (lihat continuePendingRoutHarbor).
         if (HandoffDebugLog.shouldAskForAccess()) {
             HandoffDebugLog.markAccessAsked();
             if (HandoffDebugLog.requestAccess(getParentActivity())) {
-                pendingRoutDmObjects = new ArrayList<>(objects);
+                pendingRoutHarborObjects = new ArrayList<>(objects);
                 return new ArrayList<>();
             }
         }
         for (MessageObject object : objects) {
             TLRPC.Document document = object.getDocument();
             Uri uri = document == null ? null : MediaStreamingProvider.getStreamingUri(currentAccount, document, object, true);
-            boolean sent = uri != null && RoutDmBridge.send(getParentActivity(), uri, document.mime_type != null ? document.mime_type : "application/octet-stream");
+            boolean sent = uri != null && RoutHarborBridge.send(getParentActivity(), uri, document.mime_type != null ? document.mime_type : "application/octet-stream");
             if (!sent) {
                 notSent.add(object);
             }
@@ -36906,28 +36906,28 @@ public class ChatActivity extends BaseFragment implements
 
     // Melanjutkan handoff yang tertahan menunggu layar izin log handoff. Dipanggil saat
     // hasil activity masuk atau saat ChatActivity kembali aktif, jadi tidak pernah dobel.
-    private void continuePendingRoutDm() {
-        ArrayList<MessageObject> pending = pendingRoutDmObjects;
+    private void continuePendingRoutHarbor() {
+        ArrayList<MessageObject> pending = pendingRoutHarborObjects;
         if (pending == null) {
             return;
         }
-        pendingRoutDmObjects = null;
-        ArrayList<MessageObject> notSent = sendObjectsToRoutDm(pending);
+        pendingRoutHarborObjects = null;
+        ArrayList<MessageObject> notSent = sendObjectsToRoutHarbor(pending);
         if (notSent.isEmpty()) {
             return;
         }
         if (notSent.size() == pending.size()) {
-            showRoutDmUnavailable();
+            showRoutHarborUnavailable();
         } else {
             saveObjectsToDownloadsOrMusic(notSent);
         }
     }
 
-    private void showRoutDmUnavailable() {
+    private void showRoutHarborUnavailable() {
         if (getParentActivity() == null) {
             return;
         }
-        BulletinFactory.of(this).createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.DownloadManagerRoutDmFailed)).show();
+        BulletinFactory.of(this).createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.DownloadManagerRoutHarborFailed)).show();
     }
 
     private boolean processSelectedOptionLongClick(int option) {
