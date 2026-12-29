@@ -240,6 +240,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
             int availableLength = 0;
             int bytesRead;
             try {
+                while (true) {
                 if (bytesRemaining < readLength) {
                     readLength = (int) bytesRemaining;
                 }
@@ -427,6 +428,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     if (handoff && loadOperation != null) {
                         loadOperation.setHandoffReadOffset(currentOffset);
                     }
+                }
+                break;
                 }
             } catch (InterruptedException e) {
                 FileLog.e(e);
