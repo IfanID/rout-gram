@@ -71,6 +71,9 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     // angkanya hanya menghitung kegagalan beruntun tanpa kemajuan.
     private int handoffRecoveryCount;
     private static final int MAX_HANDOFF_RECOVERIES = 15;
+    // Offset yang sudah diminta prioritas selama menunggu. Menandai prioritas tiap 2 detik
+    // membuat FileLoadOperation membatalkan lalu mengulang request di depan terus-menerus.
+    private long priorityWaitOffset = -1;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -169,7 +172,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
         allStreams.put(document.id, this);
         currentOffset = dataSpec.position;
         requestedLength = dataSpec.length;
-        loadOperation = startStreamLoad(currentOffset);
+        priorityWaitOffset = -1;
+        loadOperation = startStreamLoad(currentOffset, false);
         bytesTransferred = 0;
         bytesRemaining = document.size - dataSpec.position;
         if (requestedLength != C.LENGTH_UNSET) {
@@ -208,12 +212,20 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     }
 
     // Handoff (Rout-Harbor) memakai jalur senyap supaya tidak ada progress unduhan di chat.
-    private FileLoadOperation startStreamLoad(long offset) {
+    private FileLoadOperation startStreamLoad(long offset, boolean streamPriority) {
         var fileLoader = FileLoader.getInstance(currentAccount);
         if (handoff) {
-            return fileLoader.loadStreamFileSilent(this, document, parentObject, offset, getCurrentPriority());
+            return fileLoader.loadStreamFileSilent(this, document, parentObject, offset, getCurrentPriority(), streamPriority);
         }
         return fileLoader.loadStreamFile(this, document, null, parentObject, offset, false, getCurrentPriority());
+    }
+
+    private boolean shouldPrioritizeWait() {
+        if (!handoff || priorityWaitOffset == currentOffset) {
+            return false;
+        }
+        priorityWaitOffset = currentOffset;
+        return true;
     }
 
     @Override
@@ -252,7 +264,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         }
                         FileLoader.getInstance(currentAccount).cancelLoadFile(document, false);
                         countDownLatch = new CountDownLatch(1);
-                        loadOperation = startStreamLoad(currentOffset);
+                        loadOperation = startStreamLoad(currentOffset, shouldPrioritizeWait());
                         if (loadOperation == null) {
                             countDownLatch = null;
                             throw new IOException("handoff: gagal memulai operasi unduhan");
@@ -274,7 +286,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                                     + " offset=" + currentOffset + ' ' + loadOperation.getHandoffStateSummary());
                         }
                         countDownLatch = new CountDownLatch(1);
-                        FileLoadOperation loadOperation = startStreamLoad(currentOffset);
+                        FileLoadOperation loadOperation = startStreamLoad(currentOffset, shouldPrioritizeWait());
                         if (loadOperation == null) {
                             countDownLatch = null;
                             throw new IOException("handoff: gagal memulai operasi unduhan");
@@ -329,7 +341,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                             } catch (Throwable e) {
                                 if (loadOperation.isFinished() && !currentFile.exists()) {
                                     FileLoader.getInstance(currentAccount).cancelLoadFile(loadOperation.getFileName());
-                                    FileLoadOperation newLoadOperation = startStreamLoad(currentOffset);
+                                    FileLoadOperation newLoadOperation = startStreamLoad(currentOffset, false);
                                     if (this.loadOperation != newLoadOperation) {
                                         if (this.loadOperation != null) {
                                             this.loadOperation.removeStreamListener(this);
@@ -383,17 +395,23 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     // Penulis berkas dan pembaca ini berlomba: berkas bisa menyusut
                     // relatif terhadap offset karena byte yang tadi dianggap ada belum
                     // benar-benar tertulis. Jangan laporkan akhir berkas di tengah
-                    // unduhan; tunggu byte berikutnya lalu biarkan pemanggil meminta ulang.
+                    // unduhan; handoff menunggu lalu mengulang di sini, jalur lain
+                    // menyerahkan NOTHING_READ supaya pemanggil meminta ulang.
                     if (handoff) {
                         HandoffDebugLog.logThrottled("tunggufile " + loadOperation.getFileName(), 1000,
                                 "berkas cache belum sampai offset=" + currentOffset + " panjangBerkas=" + file.length());
                     }
                     countDownLatch = new CountDownLatch(1);
                     if (handoff) {
+                        // Jangan serahkan 0 ke pemanggil: tunggu notifikasi byte berikutnya
+                        // lalu ulangi pembacaan dari offset yang sama tanpa menutup sumber.
+                        availableLength = 0;
                         countDownLatch.await(2, TimeUnit.SECONDS);
-                    } else {
-                        countDownLatch.await(5, TimeUnit.SECONDS);
+                        countDownLatch = null;
+                        throwIfHandoffPaused();
+                        continue;
                     }
+                    countDownLatch.await(5, TimeUnit.SECONDS);
                     countDownLatch = null;
                     throwIfHandoffPaused();
                     return C.RESULT_NOTHING_READ;
@@ -405,6 +423,10 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     bytesTransferred(bytesRead);
                     // Pembacaan lancar lagi: percobaan ulang boleh direset.
                     handoffRecoveryCount = 0;
+                    priorityWaitOffset = -1;
+                    if (handoff && loadOperation != null) {
+                        loadOperation.setHandoffReadOffset(currentOffset);
+                    }
                 }
             } catch (InterruptedException e) {
                 FileLog.e(e);

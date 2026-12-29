@@ -46,6 +46,11 @@ public class FileLoadOperation {
     FileLoadOperationStream stream;
     boolean streamPriority;
     long streamOffset;
+    // Stream handoff (Rout-Harbor): jangan mengambil chunk lebih dari satu di depan
+    // posisi baca supaya chunk yang ditunggu pembaca tidak tertinggal jauh.
+    private volatile boolean handoffStream;
+    private volatile long handoffReadOffset = -1L;
+    private volatile long handoffFrontChunk = -1L;
 
     public static volatile DispatchQueue2 filesQueue = new DispatchQueue2("writeFileQueue");
     public static ImmutableByteArrayOutputStream filesQueueByteBuffer;
@@ -65,11 +70,31 @@ public class FileLoadOperation {
     private boolean isVideoDocument;
 
     public volatile boolean caughtPremiumFloodWait;
+    public void setHandoff(boolean handoff) {
+        handoffStream = handoff;
+    }
+
+    public void setHandoffReadOffset(long offset) {
+        handoffReadOffset = offset;
+        int chunkSize = currentDownloadChunkSize;
+        if (handoffStream && chunkSize > 0 && state == stateDownloading) {
+            long chunk = offset / chunkSize * chunkSize;
+            if (chunk != handoffFrontChunk) {
+                handoffFrontChunk = chunk;
+                // Pembaca maju ke chunk berikutnya: jadwalkan request yang tadi ditahan batas lookahead.
+                Utilities.stageQueue.postRunnable(() -> startDownloadRequest(-1));
+            }
+        }
+    }
+
     public void setStream(FileLoadOperationStream stream, boolean streamPriority, long streamOffset) {
 //        FileLog.e("FileLoadOperation " + getFileName() + " setStream(" + stream + ")");
         this.stream = stream;
         this.streamOffset = streamOffset;
         this.streamPriority = streamPriority;
+        if (handoffStream) {
+            handoffReadOffset = streamOffset;
+        }
         Utilities.stageQueue.postRunnable(() -> {
             if (streamListeners == null) {
                 streamListeners = new ArrayList<>();
@@ -230,7 +255,7 @@ public class FileLoadOperation {
     private FileLoadOperationDelegate delegate;
     private byte[] key;
     private byte[] iv;
-    private int currentDownloadChunkSize;
+    private volatile int currentDownloadChunkSize;
     private int currentMaxDownloadRequests;
     private int requestsCount;
     private int renameRetryCount;
@@ -951,6 +976,10 @@ public class FileLoadOperation {
                         streamPriorityStartOffset = offset;
                     }
                 } else {
+                    streamStartOffset = streamOffset / currentDownloadChunkSize * currentDownloadChunkSize;
+                }
+                if (handoffStream) {
+                    // Posisi baca handoff tetap tercatat walau permintaan memakai jalur prioritas.
                     streamStartOffset = streamOffset / currentDownloadChunkSize * currentDownloadChunkSize;
                 }
                 if (!streamListeners.contains(stream)) {
@@ -2504,6 +2533,15 @@ public class FileLoadOperation {
                     FileLog.d(fileName + " can't start request: loading finished");
                 }
                 break;
+            }
+            if (handoffStream && currentDownloadChunkSize > 0) {
+                long front = handoffReadOffset >= 0 ? handoffReadOffset : streamStartOffset;
+                long frontChunk = front / currentDownloadChunkSize * currentDownloadChunkSize;
+                if (downloadOffset > frontChunk + currentDownloadChunkSize) {
+                    // Batasi lookahead handoff ke satu chunk di depan posisi baca; sisa
+                    // chunk menunggu pembaca maju atau salah satu koneksi selesai.
+                    break;
+                }
             }
             if (!isPreloadVideoOperation && notRequestedBytesRanges != null) {
                 addPart(notRequestedBytesRanges, downloadOffset, downloadOffset + currentDownloadChunkSize, false);

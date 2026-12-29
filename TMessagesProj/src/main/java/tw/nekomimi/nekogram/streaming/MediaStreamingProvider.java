@@ -244,7 +244,7 @@ public class MediaStreamingProvider extends ContentProvider {
     // Penanda build jalur handoff. versionCode APK debug selalu sama (7407), jadi log
     // tidak bisa membedakan APK lama dan baru dari situ. Tanda ini dicatat sekali per
     // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-Harbor.
-    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1+baca-penuh";
+    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1+baca-penuh+prioritas-tunggu+lookahead-1";
     private static boolean tandaBuildDicatat;
 
     @Nullable
@@ -440,8 +440,8 @@ public class MediaStreamingProvider extends ContentProvider {
                 }
                 // Pembaca meminta byte di offset tertentu. Sumber bisa belum punya byte itu
                 // (unduhan Telegram menyusul). Daripada melempar galat yang memaksa Rout-Harbor
-                // membongkar sambungan, tunggu di sini: buka ulang sumber pada posisi yang sudah
-                // terkumpul supaya pembacaan berikutnya memblokir sampai byte tersedia.
+                // membongkar sambungan, tunggu di sini; sumber dibiarkan terbuka supaya
+                // FileStreamLoadOperation tetap menerima notifikasi byte baru.
                 //
                 // Balasan wajib tepat sebesar yang diminta, kecuali benar-benar sudah di ujung
                 // berkas (kontrak ProxyFileDescriptorCallback). Balasan pendek di tengah berkas
@@ -505,15 +505,14 @@ public class MediaStreamingProvider extends ContentProvider {
                     HandoffDebugLog.logThrottled("onReadTunggu " + berkas, 1000,
                             "onRead tunggu byte offset=" + offset + " terkumpul=" + terkumpul
                                     + " minta=" + size + " hasil=" + bytesRead);
-                    closeSource();
                     try {
-                        // Jeda kecil supaya loop tidak menghajar FileLoader saat byte belum ada.
+                        // Sumber tetap terbuka: membuka ulang tiap jeda membuang status stream
+                        // dan memicu buka-tutup descriptor berulang.
                         Thread.sleep(100L);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         throw new ErrnoException("onRead", OsConstants.EINTR);
                     }
-                    openSourceAt(offset + terkumpul);
                 }
             } catch (IOException e) {
                 // Pembacaan bisa sengaja diputus (pause) atau gagal; tutup dulu agar

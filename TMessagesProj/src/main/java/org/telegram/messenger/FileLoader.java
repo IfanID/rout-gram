@@ -897,6 +897,9 @@ public class FileLoader extends BaseController {
             if (!silent && cacheType != 10 && operation.isPreloadVideoOperation()) {
                 operation.setIsPreloadVideoOperation(false);
             }
+            if (silent) {
+                operation.setHandoff(true);
+            }
             operation.setForceRequest(priority > 0);
             operation.setStream(stream, streamPriority, streamOffset);
             boolean priorityChanged = false;
@@ -1118,6 +1121,9 @@ public class FileLoader extends BaseController {
         if (stream == null) {
             stream = FileStreamLoadOperation.allStreams.get(documentId);
         }
+        if (silent) {
+            operation.setHandoff(true);
+        }
         if (stream != null) {
             operation.setStream(stream, streamPriority, streamOffset);
         }
@@ -1232,7 +1238,12 @@ public class FileLoader extends BaseController {
 
     // Varian senyap: byte mengalir untuk pihak luar (Rout-Harbor) tanpa memunculkan progress di chat.
     public FileLoadOperation loadStreamFileSilent(final FileLoadOperationStream stream, final TLRPC.Document document, final Object parentObject, final long offset, int loadingPriority) {
-        return loadStreamFile(stream, document, null, parentObject, offset, false, loadingPriority, 0, true);
+        return loadStreamFileSilent(stream, document, parentObject, offset, loadingPriority, false);
+    }
+
+    // streamPriority dipakai saat pembaca sedang menunggu chunk di offset tertentu.
+    public FileLoadOperation loadStreamFileSilent(final FileLoadOperationStream stream, final TLRPC.Document document, final Object parentObject, final long offset, int loadingPriority, boolean streamPriority) {
+        return loadStreamFile(stream, document, null, parentObject, offset, streamPriority, loadingPriority, 0, true);
     }
 
     // Operasi unduhan yang sedang jalan untuk dokumen ini, dipakai untuk pause/resume/batal.
