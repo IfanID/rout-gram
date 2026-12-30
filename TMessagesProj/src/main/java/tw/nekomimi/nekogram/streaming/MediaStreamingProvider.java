@@ -244,7 +244,7 @@ public class MediaStreamingProvider extends ContentProvider {
     // Penanda build jalur handoff. versionCode APK debug selalu sama (7407), jadi log
     // tidak bisa membedakan APK lama dan baru dari situ. Tanda ini dicatat sekali per
     // proses, saat handoff pertama dibuka, supaya jelas build mana yang melayani Rout-Harbor.
-    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1+baca-penuh+prioritas-tunggu+lookahead-1+ulang-macet-15s";
+    private static final String TANDA_BUILD = "handoff-baca-tunggu+rotasi-1+baca-penuh+prioritas-tunggu+lookahead-1+ulang-macet-10s";
     private static boolean tandaBuildDicatat;
 
     @Nullable

@@ -94,7 +94,9 @@ public class FileLoadOperation {
             for (int a = 0; a < types.size(); a++) {
                 ConnectionsManager.getInstance(currentAccount).discardConnection(dcId, types.get(a));
             }
-            startDownloadRequest(-1);
+            // Putus sambungan diantrikan lewat stageQueue; permintaan ulang harus sesudahnya
+            // supaya tidak ikut terputus oleh sambungan lama yang sedang dibuang.
+            Utilities.stageQueue.postRunnable(() -> startDownloadRequest(-1));
         });
     }
 
@@ -2663,9 +2665,7 @@ public class FileLoadOperation {
                 }
             }
             requestInfo.forceSmallChunk = forceSmallChunk;
-            if (BuildVars.LOGS_ENABLED) {
-                requestInfo.requestStartTime = System.currentTimeMillis();
-            }
+            requestInfo.requestStartTime = System.currentTimeMillis();
             flags |= ConnectionsManager.RequestFlagListenAfterCancel;
             int datacenterId = isCdn ? cdnDatacenterId : this.datacenterId;
             final int requestToken = requestInfo.requestToken = ConnectionsManager.getInstance(currentAccount).sendRequestSync(request, (response, error) -> {

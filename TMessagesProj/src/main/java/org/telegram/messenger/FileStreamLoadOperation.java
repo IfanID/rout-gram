@@ -75,7 +75,7 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     // membuat FileLoadOperation membatalkan lalu mengulang request di depan terus-menerus.
     private long priorityWaitOffset = -1;
     // Pemulihan permintaan handoff yang macet tanpa byte baru.
-    private static final long HANDOFF_STALL_MS = 15000;
+    private static final long HANDOFF_STALL_MS = 10000;
     private static final int MAX_HANDOFF_STALL_RETRIES = 3;
     private long handoffWaitOffset = -1;
     private long handoffWaitSince;
