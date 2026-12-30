@@ -74,6 +74,30 @@ public class FileLoadOperation {
         handoffStream = handoff;
     }
 
+    // Pembaca handoff menunggu tanpa byte baru: permintaan bisa macet di sambungan tanpa
+    // galat. Batalkan, putus sambungannya, lalu minta ulang dari rentang yang sama.
+    public void retryStalledHandoffRequests() {
+        Utilities.stageQueue.postRunnable(() -> {
+            if (!handoffStream || state != stateDownloading || paused || requestInfos == null || requestInfos.isEmpty()) {
+                return;
+            }
+            HandoffDebugLog.log("ulang permintaan tersendat berkas=" + fileName + " " + getHandoffStateSummary());
+            ArrayList<Integer> types = new ArrayList<>();
+            for (int a = 0; a < requestInfos.size(); a++) {
+                int type = requestInfos.get(a).connectionType;
+                if (!types.contains(type)) {
+                    types.add(type);
+                }
+            }
+            int dcId = isCdn ? cdnDatacenterId : datacenterId;
+            clearOperation(null, false, false);
+            for (int a = 0; a < types.size(); a++) {
+                ConnectionsManager.getInstance(currentAccount).discardConnection(dcId, types.get(a));
+            }
+            startDownloadRequest(-1);
+        });
+    }
+
     public void setHandoffReadOffset(long offset) {
         handoffReadOffset = offset;
         int chunkSize = currentDownloadChunkSize;

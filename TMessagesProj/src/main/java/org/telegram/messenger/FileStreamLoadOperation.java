@@ -74,6 +74,12 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
     // Offset yang sudah diminta prioritas selama menunggu. Menandai prioritas tiap 2 detik
     // membuat FileLoadOperation membatalkan lalu mengulang request di depan terus-menerus.
     private long priorityWaitOffset = -1;
+    // Pemulihan permintaan handoff yang macet tanpa byte baru.
+    private static final long HANDOFF_STALL_MS = 15000;
+    private static final int MAX_HANDOFF_STALL_RETRIES = 3;
+    private long handoffWaitOffset = -1;
+    private long handoffWaitSince;
+    private int handoffStallRetries;
 
     private static final ConcurrentHashMap<Long, Integer> priorityMap = new ConcurrentHashMap<>();
 
@@ -285,6 +291,16 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                         if (handoff) {
                             HandoffDebugLog.logThrottled("menunggu " + loadOperation.getFileName(), 1000, "menunggu data berkas=" + loadOperation.getFileName()
                                     + " offset=" + currentOffset + ' ' + loadOperation.getHandoffStateSummary());
+                            long now = System.currentTimeMillis();
+                            if (handoffWaitOffset != currentOffset) {
+                                handoffWaitOffset = currentOffset;
+                                handoffWaitSince = now;
+                                handoffStallRetries = 0;
+                            } else if (now - handoffWaitSince >= HANDOFF_STALL_MS && handoffStallRetries < MAX_HANDOFF_STALL_RETRIES) {
+                                handoffWaitSince = now;
+                                handoffStallRetries++;
+                                loadOperation.retryStalledHandoffRequests();
+                            }
                         }
                         countDownLatch = new CountDownLatch(1);
                         FileLoadOperation loadOperation = startStreamLoad(currentOffset, shouldPrioritizeWait());
@@ -425,6 +441,8 @@ public class FileStreamLoadOperation implements DataSource, FileLoadOperationStr
                     // Pembacaan lancar lagi: percobaan ulang boleh direset.
                     handoffRecoveryCount = 0;
                     priorityWaitOffset = -1;
+                    handoffWaitOffset = -1;
+                    handoffStallRetries = 0;
                     if (handoff && loadOperation != null) {
                         loadOperation.setHandoffReadOffset(currentOffset);
                     }
